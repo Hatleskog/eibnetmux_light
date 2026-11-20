@@ -19,8 +19,11 @@ INSTALL ?= install
 
 CC      ?= cc
 CFLAGS  ?= -O2
-WARN     = -Wall -Wstrict-prototypes
-ALL_CFLAGS = $(WARN) -pthread $(CPPFLAGS) $(CFLAGS)
+WARN     = -Wall -Wextra -Wno-unused-parameter -Wformat=2 -Wstrict-prototypes
+# hardening (1.1.0); override with HARDEN= for a plain build
+HARDEN  ?= -D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE
+HARDEN_LDFLAGS ?= -pie -Wl,-z,relro,-z,now
+ALL_CFLAGS = $(WARN) -pthread $(HARDEN) $(CPPFLAGS) $(CFLAGS)
 LDLIBS   = -pthread
 
 SRCS = src/main.c src/config.c src/log.c src/util.c src/network.c src/queue.c \
@@ -36,7 +39,7 @@ DIST_FILES = Makefile README.md CHANGES.md COPYING man/$(PROG).8 contrib/$(PROG)
 all: $(PROG)
 
 $(PROG): $(OBJS)
-	$(CC) $(ALL_CFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
+	$(CC) $(ALL_CFLAGS) $(HARDEN_LDFLAGS) $(LDFLAGS) -o $@ $(OBJS) $(LDLIBS)
 
 src/%.o: src/%.c $(HDRS)
 	$(CC) $(ALL_CFLAGS) -c -o $@ $<

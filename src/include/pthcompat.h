@@ -73,19 +73,10 @@ typedef struct pthc_cond {
     unsigned int        wakeups;        /* pending notifications (<= waiters) */
 } pth_cond_t;
 
-typedef struct pthc_message {           /* Pth message ports are not used - placeholder */
-    void                *m_next;
-} pth_message_t;
-
 #define PTH_ATTR_NAME           1
-#define PTH_ATTR_JOINABLE       2
-#define PTH_ATTR_PRIO           3
-#define PTH_PRIO_MAX            5
-#define PTH_PRIO_STD            0
 #define PTH_EVENT_TIME          1
 #define PTH_STATUS_PENDING      0
 #define PTH_STATUS_OCCURRED     1
-#define PTH_FREE_THIS           0
 #define PTH_FREE_ALL            1
 
 /* library control */
@@ -94,7 +85,6 @@ extern int          pth_kill( void );
 
 /* threads */
 extern pth_attr_t   pth_attr_new( void );
-extern pth_attr_t   pth_attr_of( pth_t t );
 extern int          pth_attr_set( pth_attr_t a, int field, ... );
 extern int          pth_attr_destroy( pth_attr_t a );
 extern pth_t        pth_spawn( pth_attr_t a, void *(*func)( void * ), void *arg );
@@ -113,7 +103,7 @@ extern int          pth_nap( pth_time_t naptime );
 
 /* synchronisation */
 extern int          pth_mutex_init( pth_mutex_t *m );
-extern int          pth_mutex_acquire( pth_mutex_t *m, int tryonly, pth_event_t ev );
+extern int          pth_mutex_acquire( pth_mutex_t *m );
 extern int          pth_mutex_release( pth_mutex_t *m );
 extern int          pth_cond_init( pth_cond_t *c );
 extern int          pth_cond_await( pth_cond_t *c, pth_mutex_t *m, pth_event_t ev );
@@ -125,7 +115,6 @@ extern int          pth_sigwait( const sigset_t *set, int *sig );
 
 /* I/O */
 extern ssize_t      pth_recvfrom( int fd, void *buf, size_t nbytes, int flags, struct sockaddr *from, socklen_t *fromlen );
-extern ssize_t      pth_recvfrom_ev( int fd, void *buf, size_t nbytes, int flags, struct sockaddr *from, socklen_t *fromlen, pth_event_t ev );
 extern ssize_t      pth_sendto( int fd, const void *buf, size_t nbytes, int flags, const struct sockaddr *to, socklen_t tolen );
 
 #endif /*PTHCOMPAT_H_*/

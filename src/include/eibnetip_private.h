@@ -33,11 +33,10 @@
  * configuration EIBNET/IP side
  **/
 #define EIBNETIP_MAXCONNECTIONS                 31
-#define EIBNETIP_MAXCLIENTS                     4
+#define EIBNETIP_MAXCLIENTS                     1       // one tunnel to the KNX IP interface (clientcon[0]); 4 before 1.1.0
 typedef uint32_t                                connmask_t;             // must be at least EIBNETIP_MAXCONNECTIONS +1 bits
 typedef uint8_t                                 clientmask_t;           // must be at least EIBNETIP_MAXCLIENTS bits
 
-#define ADDITIONAL_INDIVIDUAL_ADDRESSES_NR      1
 #define CONFIG_KNXMEDIUM                        TP0
 #define CONFIG_SN0                              0x00
 #define CONFIG_SN1                              0x01
@@ -52,73 +51,15 @@ typedef uint8_t                                 clientmask_t;           // must 
 /*
  * EIB frame constants
  */
-#define EIB_CTRL_LENGTHTABLE                    0x00
-#define EIB_CTRL_LENGTHBYTE                     0x80
-#define EIB_CTRL_DATA                           0x00
-#define EIB_CTRL_POLL                           0x40
-#define EIB_CTRL_REPEAT                         0x00
-#define EIB_CTRL_NOREPEAT                       0x20
-#define EIB_CTRL_ACK                            0x00
 #define EIB_CTRL_NONACK                         0x10
-#define EIB_CTRL_PRIO_LOW                       0x0c
-#define EIB_CTRL_PRIO_HIGH                      0x04
-#define EIB_CTRL_PRIO_ALARM                     0x08
-#define EIB_CTRL_PRIO_SYSTEM                    0x00
-#define EIB_NETWORK_HOPCOUNT                    0x70
 #define EIB_DAF_GROUP                           0x80
 #define EIB_DAF_PHYSICAL                        0x00
-#define EIB_LL_NETWORK                          0x70
-#define T_GROUPDATA_REQ                         0x00
-#define A_READ_VALUE_REQ                        0x0000
-#define A_WRITE_VALUE_REQ                       0x0080
-
-/*
- * EIB TPCI & APCI
- */
-#define T_CONNECT_REQ_PDU                       0x80
-#define T_CONNECT_CONF_PDU                      0x82
-#define T_DISCONNECT_REQ_PDU                    0x81
-#define T_DATA_REQ_PDU                          0x40
-#define T_DATA_ACK_PDU                          0xc2
-#define T_DATA_NAK_PDU                          0xc3
-#define A_READ_PROPERTY_VALUE_REQ_PDU           0x03d5
-#define A_READ_PROPERTY_VALUE_RES_PDU           0x03d6
-#define A_WRITE_PROPERTY_VALUE_REQ_PDU          0x03d7
-#define A_READ_PROPERTY_DESCRIPTION_REQ_PDU     0x03d8
-#define A_READ_PROPERTY_DESCRIPTION_RES_PDU     0x03d9
-#define A_UREAD_MEMORY_REQ_PDU                  0x02c0
-#define A_UREAD_MEMORY_RES_PDU                  0x02c1
-#define A_UWRITE_MEMORY_REQ_PDU                 0x02c2
-#define A_UWRITE_MEMORY_BIT_REQ_PDU             0x02c4
-#define A_UREAD_MFACTINFO_REQ_PDU               0x02c5
-#define A_UREAD_MFACTINFO_RES_PDU               0x02c6
-#define A_READ_ADC_REQ_PDU                      0x0180
-#define A_READ_ADC_RES_PDU                      0x01c0
-#define A_READ_MEMORY_REQ_PDU                   0x0200
-#define A_READ_MEMORY_RES_PDU                   0x0240
-#define A_WRITE_MEMORY_REQ_PDU                  0x0280
-#define A_READ_MASK_VERSION_REQ_PDU             0x0300
-#define A_READ_MASK_VERSION_RES_PDU             0x0340
-#define A_RESTART_REQ_PDU                       0x0380
-#define A_WRITE_MEMORY_BIT_REQ_PDU              0x03d0
-#define A_AUTHORIZE_REQ_PDU                     0x03d1
-#define A_AUTHORIZE_RES_PDU                     0x03d2
-#define A_SETKEY_REQ_PDU                        0x03d3
-#define A_SETKEY_RES_PDU                        0x03d4
-
 
 /**
  * system selection constants
  */
 #define EIBNETIP_SERVER                         logModuleEIBnetServer
 #define EIBNETIP_CLIENT                         logModuleEIBnetClient
-
-
-/**
- * queue pending bit selection
- */
-#define QUEUE_PENDING_SOCKET                    0x01
-#define QUEUE_PENDING_EIBD                      0x02
 
 
 typedef enum _eLoopback {
@@ -151,19 +92,14 @@ typedef struct {
     time_t          lastHeartBeat;          // time when server received last heartbeat
     uint8_t         status;                 // indicate error with connection, should be E_NO_ERROR.
     EIBNETIP_HPAI   hpai;                   // channel endpoint of connected client
-    //uint8_t       version;                // protocol version, currently not needed
-    uint8_t         connectioninfo;         // additional information -> f.e. tunneling layer
     unsigned int    knxaddress;             // knx individual address assigned to connection
     eLoopback       loopback;               // loopback mode where EIBnetmux' client connects to its own einet/ip server
     uint32_t        ipSource;               // ip address used as source for this connection
     uint16_t        ipPort;                 // udp port used as source for this connection
     uint8_t         counter;                // number of times current request was sent & resent
     struct timeval  nextsend;               // next time current request needs to be re-sent to connected clients (in seconds & microseconds)
-    pth_t           threadid;               // id of forwarded thread for this connection
     pth_cond_t      *condResponse;          // used to signal sender that response has arrived
     pth_mutex_t     *mtxResponse;
-    uint32_t        statsPacketsReceived;   // number of packets received on this connection
-    uint32_t        statsPacketsSent;       // number of packets sent to this connection
     EIBNETIP_HPAI   hpaiControl;            // server: control endpoint of connected client (2.0.8)
     uint32_t        connectSrcIp;           // server: UDP source address of the CONNECT_REQUEST (network order, 2.0.8)
     uint16_t        connectSrcPort;         // server: UDP source port of the CONNECT_REQUEST (network order, 2.0.8)
@@ -184,23 +120,9 @@ typedef struct _EIBNETIP_QUEUE {
 
 
 /*
- * EIBnet/IP tunneling client state
- */
-typedef enum _eEIBstate {
-        eibnetTunnelConnected = 5,
-        eibnetTunnelClosed,
-        eibnetTunnelShutdown,
-} eEIBstate;
-
-
-/*
  * function declarations
  */
 // common.c
-extern void             initEIBframe( EIBFRAME* ef, uint8_t priority, uint16_t sadr, uint16_t destadr, uint8_t daf, uint8_t service_type, uint8_t* data, uint8_t length );
-extern void             extractCemi( CEMI_L_DATA_MESSAGE *emi, uint8_t *rcvdata );
-extern void             initEIBframeCemi( EIBFRAME* ef, CEMI_L_DATA_MESSAGE *cemi );
-extern void             initCemiframe( CEMI_L_DATA_MESSAGE *cemi, EIBFRAME *ef );
 extern void             eibNetClearConnection( EIBNETIP_CONNECTION *conn, int init );
 extern void             setupSignalling( void *system, uint8_t channelid );
 extern void             eibNetIpSend( void *module, int sock, EIBNETIP_HPAI *receiver, uint16_t service_type, uint8_t *senddata, uint16_t data_size );
@@ -213,11 +135,11 @@ extern int              EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata,
 
 // queue.c
 extern void             queueInit( void );
-extern EIBNETIP_QUEUE * queueGetHead( void *module, eQueueType type );
-extern EIBNETIP_QUEUE *queueGetNext( void *module, EIBNETIP_QUEUE *pQueue, eQueueType type );
+extern EIBNETIP_QUEUE * queueGetHead( void *module, eQueueModule type );
+extern EIBNETIP_QUEUE *queueGetNext( void *module, EIBNETIP_QUEUE *pQueue, eQueueModule type );
 extern void             queueItemInactive( void *module, EIBNETIP_QUEUE *pQueue );
-extern EIBNETIP_QUEUE * queueMarkDone( void *module, EIBNETIP_QUEUE *pQueue, eQueueType type );
-extern EIBNETIP_QUEUE * queueRemoveRequest( void *module, EIBNETIP_QUEUE *pQueue, eQueueType type );
+extern EIBNETIP_QUEUE * queueMarkDone( void *module, EIBNETIP_QUEUE *pQueue, eQueueModule type );
+extern EIBNETIP_QUEUE * queueRemoveRequest( void *module, EIBNETIP_QUEUE *pQueue, eQueueModule type );
 extern void             queueAddRequest( void *module, unsigned char *buf, int len, eQueueType type, unsigned int originator );
 extern void             queueAddRequestOwner( void *module, unsigned char *buf, int len, eQueueType type, unsigned int originator, uint32_t owner );
 

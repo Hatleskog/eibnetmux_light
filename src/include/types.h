@@ -29,11 +29,8 @@
  * enum constants
  */
 typedef enum _eShutdownCallbacks {
-        shutdownHTTP,
         shutdownEIBnetServer,
         shutdownEIBnetClient,
-        shutdownSocketServer,
-        shutdownEIBDServer,
         shutdownEntries                 // must always be last item in this enum
 } eShutdownCallbacks;
 
@@ -52,10 +49,5 @@ typedef struct {
         void      (*func)( void );
         uint8_t   flag;
 } sShutdownHandlers;
-
-typedef struct {
-        pth_message_t   pth_msg;
-        uint8_t         command;
-} sMessage;
 
 #endif /*TYPES_H_*/

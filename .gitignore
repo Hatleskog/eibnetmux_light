@@ -4,3 +4,4 @@
 /eibnetmux_light-*.tar.gz
 /eibnetmux_light-*/
 __pycache__/
+/eibnetmux_light-asan

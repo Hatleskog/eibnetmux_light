@@ -44,11 +44,9 @@
  *
  * Globals are preferred in embedded systems
  */
-uint8_t                  runMode;
 sConfig                  config;
 sShutdownHandlers        callbacks[shutdownEntries];     // register functions called upon shutdown
 pth_t                    tid_main;
-time_t                   startupTime;
 int                      exitStatus = 0;         // 1 after a fatal error (see Shutdown())
 
 
@@ -67,8 +65,6 @@ int main(int argc, char **argv )
     int             loop;
     char            *errmsg;
     
-    runMode = runStartup;
-            
     for( loop = 0; loop < shutdownEntries; loop++ ) {
         callbacks[loop].flag = 0;
     }
@@ -105,11 +101,6 @@ int main(int argc, char **argv )
     }
     tid_main = pth_self();
 
-    if( init_network() != 0 ) {
-        logFatal( THIS_MODULE, msgInitNetwork );
-        exit( -1 );
-    }
-    
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
     sigaddset( &signal_set, SIGINT );
@@ -125,7 +116,6 @@ int main(int argc, char **argv )
         logNotice( THIS_MODULE, msgStartup, PROGRAM_NAME, VERSION, ip_addr( config.eibServerIP, gw ), ntohs( config.eibServerPort ),
                    ip_addr( config.eib_ip, srv ), config.eib_port );
     }
-    logVerbose( THIS_MODULE, msgIpAddress, ip_addr( MyIpAddress, NULL ));
     
     // initialise
     for( loop = 0; loop <= EIBNETIP_MAXCONNECTIONS; loop++ ) {
@@ -134,14 +124,10 @@ int main(int argc, char **argv )
     
     queueInit();        // also sets up one wake-up condition per forwarder thread (2.0.10)
     
-    runMode = runNormal;
-    startupTime = time( NULL );
-    
     /*
      * startup client & server threads
      */
     thread_attr = pth_attr_new();
-    pth_attr_set( thread_attr, PTH_ATTR_JOINABLE, FALSE );
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetClient" );
     if( pth_spawn( thread_attr, EIBnetClient, NULL ) == NULL ) {
         logFatal( THIS_MODULE, msgInitThread, "EIBnetClient" );
@@ -159,11 +145,7 @@ int main(int argc, char **argv )
      * if user sends INT or TERM signal or a fatal error happens
      * this thread is signalled
      * until then, block on pth_sigwait()
-     * our priority is raised first, so we get called immediately after signal is posted
      */
-    thread_attr = pth_attr_of( pth_self());
-    pth_attr_set( thread_attr, PTH_ATTR_PRIO, PTH_PRIO_MAX );
-    pth_attr_destroy( thread_attr );
     sigemptyset( &signal_set );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGTERM );

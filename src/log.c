@@ -38,7 +38,6 @@
  * Global variables
  */
 void    *logModuleMain = NULL;
-void    *logModuleConfig = NULL;
 void    *logModuleEIBnetClient = NULL;
 void    *logModuleEIBnetServer = NULL;
 
@@ -60,7 +59,6 @@ static eLogDest         destType = destStderr;
 static pthread_mutex_t  logLock = PTHREAD_MUTEX_INITIALIZER;   // serializes output
 
 static sLogModule       modMain             = { "Main" };
-static sLogModule       modConfig           = { "Config" };
 static sLogModule       modEIBnetClient     = { "EIBnet/IP Client" };
 static sLogModule       modEIBnetServer     = { "EIBnet/IP Server" };
 
@@ -78,7 +76,6 @@ static void         logOutput( unsigned int level, const char *line_with_time, c
 static char *messages[] = {
     /* msgInitPth           */      "Unable to initialize pth library - aborting: %s",
     /* msgInitThread        */      "Unable to create required thread: %s",
-    /* msgInitNetwork       */      "Unable to retrieve my own IP address",
     /* msgStartup           */      "%s %s started - KNX IP interface %s:%d, KNXnet/IP server %s:%d",
     /* msgStartupEIBnetServer */    "EIBnet/IP Server started",
     /* msgStartupEIBClient  */      "Client started",
@@ -87,33 +84,32 @@ static char *messages[] = {
     /* msgShutdownSignal    */      "Shutdown requested (%s)",
     /* msgMemory            */      "Out of memory: %s",
     /* msgEIBnetClientNoAddress */  "Client cannot determine valid source ip address to communicate with server - connection cannot be established (%d)",
-    /* msgEIBnetClientHeartbeat */  "Heartbeat failure - connection closed",
+    /* msgEIBnetTunnelClosed */     "Tunnel to %s closed: %s",
     /* msgEIBnetNoAck       */      "No acknowledgement on %s (channel %d) - disconnected",
     /* msgEIBnetNoSourceIP  */      "Unable to determine valid source ip address to communicate with peer (%d)",
     /* msgEIBnetSocket      */      "Creating socket failed: %d",
-    /* msgEIBnetTunnelEstablished */ "Tunnelling connection established with %s",
+    /* msgEIBnetTunnelEstablished */ "Tunnel to %s established (channel %d, address %d.%d.%d)",
     /* msgEIBnetLoopbackEstablished */ "Tunnelling connection established, looping back to myself",
     /* msgEIBnetNoMCast     */      "Unable to activate multicast receiver - searching will not work (%d - %s)",
     /* msgEIBnetBadType     */      "Unsupported connection type requested: %s",
     /* msgEIBnetTypeBlocked */      "Client connection currently on type %02x - request for type %02x (%s) blocked - other clients still active",
-    /* msgIpAddress         */      "My IP address: %s",
     /* msgFrameSent         */      "Frame sent to %s:%d - %s",
     /* msgFrameReceived     */      "Frame received from: %s:%d - %s",
     /* msgTransportConnection */    "Transport connection: %s",
+    /* msgEIBnetIdle        */      "Channel %d closed: no heartbeat for 120 s",
 };
 
 
 char *logInit( void )
 {
     logModuleMain         = &modMain;
-    logModuleConfig       = &modConfig;
     logModuleEIBnetClient = &modEIBnetClient;
     logModuleEIBnetServer = &modEIBnetServer;
     return( NULL );
 }
 
 
-const char *logGetName( void *l )
+static const char *logGetName( void *l )
 {
     return( (l != NULL) ? ((sLogModule *)l)->name : "-" );
 }

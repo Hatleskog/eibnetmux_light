@@ -27,10 +27,10 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <arpa/inet.h>
-#include <sys/ioctl.h>
 #include <sys/types.h>
 #include <sys/socket.h>
-#include <net/if.h>
+#include <ifaddrs.h>
+#include <netpacket/packet.h>
 #include <time.h>
 
 #include "include/pthcompat.h"
@@ -38,12 +38,6 @@
 #include "eibnetmux.h"
 #include "include/log.h"
 #include "include/eibnetip_private.h"
-
-#define THIS_MODULE NULL
-
-/*
- * Globals
- */
 
 
 /*
@@ -70,8 +64,6 @@ static void     handleDisconnectResponse( void *system, uint8_t *rcvdata, uint16
 static uint8_t  checkConnection( void *system, EIBNETIP_CONNECTION *connection, EIBNETIP_COMMON_CONNECTION_HEADER *head );
 static int      fromChannelOwner( void *system, EIBNETIP_CONNECTION *conn, const char *what );
 static uint8_t  checkAcknowledgement( void *system, EIBNETIP_CONNECTION *connection, EIBNETIP_COMMON_CONNECTION_HEADER *conn_head );
-static void     PrepareDeviceInformationDIB( EIBNETIP_DEVINF_DIB *dib, uint32_t my_ip );
-static EIBNETIP_SUPPFAM_DIB *PrepareSupportedServicesDIB( void *system );
 
 // cEMI functions
 static void     cEMI_Mgmt_Server( void *system, uint8_t channelid, uint8_t *rcvdata, uint16_t rcvdatalen );
@@ -129,8 +121,6 @@ static boolean validLData( uint8_t *cemi, int cemilen )
  **/
 int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
-    // CEMI_L_DATA_MESSAGE     cemi;        // used for routing
-    // EIBFRAME                eib;         //  "          "
     EIBNETIP_HEADER         *head;
     int                     not_done;
     
@@ -146,7 +136,6 @@ int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen
     head->totalsize   = ntohs( head->totalsize );
     
     // perform some checks on packet
-    // @todo: send error codes to sender
     if( head->headersize != HEADER_SIZE_10 ) {
         // wrong header size
         logDebug( system, "Protocol - Wrong header_size." );
@@ -179,23 +168,8 @@ int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen
             break;
         case EIBNETIP_TUNNELING:
             not_done = handleTunneling( system, rcvdata, head->totalsize );
-            break;                  
-
-        // -- not implemented --
-        // case EIBNETIP_ROUTING:
-        //     // hack
-        //     // smoke up eib bus and pass every ip packet to bus
-        //     eibCemiExtract( &cemi, &rcvdata[6] );
-        //     
-        //     eibCemiInitFrame( &eib, &cemi );
-        // 
-        //     sendEIBframe( UART_KNX0, &eib );
-        //     
-        //     break;
-
-        // @todo: handle other layers
-        
-        default:
+            break;
+        default:                    // routing is not supported
             logDebug( system, "Unsupported layer service type 0x%02x%02x.", head->servicetype >> 8, head->servicetype & 0xFF );
             break;
     }
@@ -250,77 +224,31 @@ static void handleCore( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
  **/
 static void handleDeviceManagement( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
-    EIBNETIP_COMMON_CONNECTION_HEADER ret_head;
     EIBNETIP_COMMON_CONNECTION_HEADER *conn_head;
     EIBNETIP_HEADER                   *req_head;
     EIBNETIP_CONNECTION               *conn;
     uint8_t                           connid;
 
+    // the client only opens tunnelling connections: device management is server side only (ETS/Calimero)
+    if( system != EIBNETIP_SERVER ) {
+        return;
+    }
     req_head = (EIBNETIP_HEADER *) rcvdata;
     conn_head = (EIBNETIP_COMMON_CONNECTION_HEADER *) &rcvdata[sizeof( EIBNETIP_HEADER )];
+    connid = conn_head->channelid;
+    if( connid > EIBNETIP_MAXCONNECTIONS ) connid = 0;     // invalid id from the network: use the never active slot 0
+    conn = &eibcon[connid];
 
-    // get connection
-    if( system == EIBNETIP_SERVER ) {
-        connid = conn_head->channelid;
-        if( connid > EIBNETIP_MAXCONNECTIONS ) connid = 0;     // invalid id from the network: use the never active slot 0
-        conn = &eibcon[connid];
+    // own handling, see mgmtServerRequest()
+    if( conn->channelid != 0 && !fromChannelOwner( system, conn, "Device management frame" )) {
+        return;             // not from the client that owns this channel: discard (2.0.8)
+    }
+    if( req_head->servicetype == DEVICE_CONFIGURATION_REQUEST ) {
+        mgmtServerRequest( system, connid, rcvdata, rcvdatalen );
+    } else if( req_head->servicetype == DEVICE_CONFIGURATION_ACK ) {
+        mgmtServerAck( system, connid, conn_head );
     } else {
-        connid = EIBnetClientGetConnectionById( conn_head->channelid );
-        if( connid >= EIBNETIP_MAXCLIENTS ) {
-            logDebug( system, "Connection %d not found in EIBnet/IP client table - ignore", conn_head->channelid );
-            return;       // abort
-        }
-        conn = &clientcon[connid];
-    }
-
-    // server side (ETS/Calimero device management connection): own handling, see mgmtServerRequest()
-    if( system == EIBNETIP_SERVER ) {
-        if( conn->channelid != 0 && !fromChannelOwner( system, conn, "Device management frame" )) {
-            return;             // not from the client that owns this channel: discard (2.0.8)
-        }
-        if( req_head->servicetype == DEVICE_CONFIGURATION_REQUEST ) {
-            mgmtServerRequest( system, connid, rcvdata, rcvdatalen );
-            return;
-        } else if( req_head->servicetype == DEVICE_CONFIGURATION_ACK ) {
-            mgmtServerAck( system, connid, conn_head );
-            return;
-        }
-    }
-
-    switch( req_head->servicetype ) {
-        case DEVICE_CONFIGURATION_REQUEST:
-            logDebug( system, "Device Management request" );
-            ret_head.status = checkConnection( system, conn, conn_head );
-            if( ret_head.status == CHECK_DUPLICATE ) {
-                ret_head.status = E_NO_ERROR;           // repeated request: acknowledge again, do not process twice
-                ret_head.structlength = sizeof( EIBNETIP_COMMON_CONNECTION_HEADER );
-                ret_head.channelid = conn_head->channelid;
-                ret_head.sequencecounter = conn_head->sequencecounter;
-                eibNetIpSendControl( system, NULL, &conn->hpai, DEVICE_CONFIGURATION_ACK, (uint8_t *) &ret_head, sizeof( EIBNETIP_COMMON_CONNECTION_HEADER ));
-                return;
-            }
-            if( ret_head.status != E_NO_ERROR ) 
-                    return; // some sort of error, do nothing
-            
-            // send ack
-            ret_head.structlength = sizeof( EIBNETIP_COMMON_CONNECTION_HEADER );
-            ret_head.channelid = conn_head->channelid;
-            ret_head.sequencecounter = conn_head->sequencecounter;
-            eibNetIpSendControl( system, NULL, &conn->hpai, DEVICE_CONFIGURATION_ACK, (uint8_t *) &ret_head, sizeof( EIBNETIP_COMMON_CONNECTION_HEADER ));
-            cEMI_Mgmt_Server( system, conn_head->channelid, &rcvdata[sizeof( EIBNETIP_HEADER )], rcvdatalen - sizeof( EIBNETIP_HEADER ));
-            break;
-        case DEVICE_CONFIGURATION_ACK:
-            // this is probably the acknowledgement to the device configuration request we sent back to the client
-            // upon receiving a request from it (see cEMI_Mgmt_Server())
-            // it is probably safe to ignore and discard
-            logDebug( system, "Device Management ack" );
-            // evaluate response
-            (void) checkAcknowledgement( system, conn, conn_head );
-            pth_cond_notify( conn->condResponse, TRUE );
-            break;
-        default:
-            logDebug( system, "Unsupported device management service type 0x%02x.", req_head->servicetype );
-            break;
+        logDebug( system, "Unsupported device management service type 0x%02x.", req_head->servicetype );
     }
 }
 
@@ -337,8 +265,6 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen 
     CEMIFRAME                               *cemiframe;
     uint8_t                                 connid;
     boolean                                 keep_buffer;
-    // CEMI_L_DATA_MESSAGE                     cemi;
-    // EIBFRAME                                eib;
 
     req_head = (EIBNETIP_HEADER *) rcvdata;
     conn_head = (EIBNETIP_COMMON_CONNECTION_HEADER *) &rcvdata[sizeof( EIBNETIP_HEADER )];
@@ -350,12 +276,12 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen 
         if( connid > EIBNETIP_MAXCONNECTIONS ) connid = 0;     // invalid id from the network: use the never active slot 0
         conn = &eibcon[connid];
     } else {
-        connid = EIBnetClientGetConnectionById( conn_head->channelid );
-        if( connid >= EIBNETIP_MAXCLIENTS ) {
-            logDebug( system, "Connection %d not found in EIBnet/IP client table - ignore", conn_head->channelid );
-            return( -1 );       // abort
+        if( conn_head->channelid != clientcon[0].channelid || conn_head->channelid == 0 ) {
+            logDebug( system, "Channel %d is not the tunnel to the interface - ignore", conn_head->channelid );
+            return( -1 );
         }
-        conn = &clientcon[connid];
+        connid = 0;
+        conn = &clientcon[0];
     }
 
     // server: frames for an existing channel must come from the client that owns it (KNXnet/IP 03.08.04);
@@ -399,7 +325,7 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen 
             
             // check if we can forward request
             if( system == EIBNETIP_SERVER ) {
-                if( config.eibConnectionType == eibConEIBNetIPTunnel && clientcon[0].channelid == 0 ) {
+                if( clientcon[0].channelid == 0 ) {
                     ret_head.status = E_KNX_CONNECTION;         // no connection to forward request to
                 }
             }
@@ -638,110 +564,55 @@ static uint8_t checkAcknowledgement( void *system, EIBNETIP_CONNECTION *connecti
 }
 
 /**
- * helper function for preparing device information dib
- * memory has to be allocated outside
- * only called on server side
+ * device information DIB + supported services DIB for SEARCH/DESCRIPTION responses (server side)
+ * writes to buf (at least DIB_SIZE bytes), returns the length (1.1.0: stack buffers, MAC of the
+ * interface that owns my_ip via getifaddrs - before, the MAC of "eth0" or 00:00:00:00:00:00)
  **/
-static void PrepareDeviceInformationDIB( EIBNETIP_DEVINF_DIB *dib, uint32_t my_ip )
+#define DIB_SIZE    (sizeof( EIBNETIP_DEVINF_DIB ) + 8)
+static int PrepareDIBs( uint8_t *buf, uint32_t my_ip )
 {
-    int                     sock;
-    struct sockaddr_in      *ipaddr;
-    struct ifconf           ifnetconfig;
-    struct ifreq            *ifconfig;
-    struct ifreq            ifr;
-    int                     result;
-    int                     loop;
-    char                    *ifname;
-    char                    mac_address[6];
-    char                    buf[BUFSIZ];
-    char                    ip_text[BUFSIZE_IPADDR];
-    
-    // find interface for my ip address
-    sock = socket( PF_INET, SOCK_DGRAM, IPPROTO_UDP );
-    ifnetconfig.ifc_len = BUFSIZ;
-    ifnetconfig.ifc_buf = buf;
-    ifname = "eth0";     // default: assume eth0
-    if( ioctl( sock, SIOCGIFCONF, &ifnetconfig ) == 0 ) {
-        ifconfig = ifnetconfig.ifc_req;
-        for( loop = ifnetconfig.ifc_len / sizeof( struct ifreq ); --loop >= 0; ifconfig++ ) {
-            ipaddr = (struct sockaddr_in *) &ifconfig->ifr_addr;
-            logDebug( logModuleEIBnetServer, "Checking %s", ip_addr( ipaddr->sin_addr.s_addr, ip_text ));
-            if( ipaddr->sin_addr.s_addr == my_ip ) {
-                ifname = ifconfig->ifr_name;
-                break;
+    EIBNETIP_DEVINF_DIB     dib;
+    struct ifaddrs          *ifa_list, *ifa, *ifp;
+    static const uint8_t    supported[8] = { 8, SUPP_SVC_FAMILIES, EIBNETIP_CORE, 0x01, EIBNETIP_DEVMGMT, 0x01, EIBNETIP_TUNNELING, 0x01 };
+
+    memset( &dib, 0, sizeof( dib ));
+    if( getifaddrs( &ifa_list ) == 0 ) {
+        for( ifa = ifa_list; ifa != NULL; ifa = ifa->ifa_next ) {
+            if( ifa->ifa_addr == NULL || ifa->ifa_addr->sa_family != AF_INET ||
+                ((struct sockaddr_in *)ifa->ifa_addr)->sin_addr.s_addr != my_ip ) {
+                continue;
             }
+            for( ifp = ifa_list; ifp != NULL; ifp = ifp->ifa_next ) {
+                if( ifp->ifa_addr != NULL && ifp->ifa_addr->sa_family == AF_PACKET && strcmp( ifp->ifa_name, ifa->ifa_name ) == 0 &&
+                    ((struct sockaddr_ll *)ifp->ifa_addr)->sll_halen == 6 ) {
+                    memcpy( dib.macaddress, ((struct sockaddr_ll *)ifp->ifa_addr)->sll_addr, 6 );
+                    break;
+                }
+            }
+            logDebug( logModuleEIBnetServer, "Interface found: %s", ifa->ifa_name );
+            break;
         }
-    }
-    logDebug( logModuleEIBnetServer, "Interface found: %s", ifname );
-    
-    memset( &mac_address, '\0', sizeof( mac_address ));
-    memset( &ifr, '\0', sizeof( ifr ));
-    strcpy( ifr.ifr_name, ifname );
-    result = ioctl( sock, SIOCGIFHWADDR, &ifr );
-    close( sock );
-
-    if( result == 0 ) {
-        memcpy( mac_address, ifr.ifr_hwaddr.sa_data, 6 );
+        freeifaddrs( ifa_list );
     }
 
-    dib->structlength                       = sizeof( EIBNETIP_DEVINF_DIB );
-    dib->descriptiontypecode                = DEVICE_INFO;
-    dib->knxmedium                          = CONFIG_KNXMEDIUM;
-    dib->devicestatus                       = 0x00;                                 // not in programming mode (0x01 before 1.0.1)
-    dib->eibaddress                         = htons( clientcon[0].knxaddress );
-    dib->projectinstallationidentifier      = PROJECT_INSTALLATION_ID;
-    dib->serialnumber[0]                    = CONFIG_SN0;
-    dib->serialnumber[1]                    = CONFIG_SN1;
-    dib->serialnumber[2]                    = CONFIG_SN2;
-    dib->serialnumber[3]                    = CONFIG_SN3;
-    dib->serialnumber[4]                    = CONFIG_SN4;
-    dib->serialnumber[5]                    = CONFIG_SN5;
-    dib->multicastaddress                   = htonl( SYSTEM_SETUP_MULTICAST_ADDRESS );
-    memcpy( dib->macaddress, mac_address, 6 );
-    memset( dib->name, '\0', 30 );
-    snprintf( (char *)dib->name, 30, "%s %s", PROGRAM_NAME, VERSION );      // e.g. "eibnetmux_light 1.0.0"
-}
+    dib.structlength                        = sizeof( EIBNETIP_DEVINF_DIB );
+    dib.descriptiontypecode                 = DEVICE_INFO;
+    dib.knxmedium                           = CONFIG_KNXMEDIUM;
+    dib.devicestatus                        = 0x00;                                 // not in programming mode (0x01 before 1.0.1)
+    dib.eibaddress                          = htons( clientcon[0].knxaddress );
+    dib.projectinstallationidentifier       = PROJECT_INSTALLATION_ID;
+    dib.serialnumber[0]                     = CONFIG_SN0;
+    dib.serialnumber[1]                     = CONFIG_SN1;
+    dib.serialnumber[2]                     = CONFIG_SN2;
+    dib.serialnumber[3]                     = CONFIG_SN3;
+    dib.serialnumber[4]                     = CONFIG_SN4;
+    dib.serialnumber[5]                     = CONFIG_SN5;
+    dib.multicastaddress                    = htonl( SYSTEM_SETUP_MULTICAST_ADDRESS );
+    snprintf( (char *)dib.name, sizeof( dib.name ), "%s %s", PROGRAM_NAME, VERSION );      // e.g. "eibnetmux_light 1.1.0"
 
-/**
- * helper function for preparing supported services dib
- * memory has to be allocated outside
- * only called on server side
- **/
-#define NR_SUPPORTED_SERVICES   3
-static EIBNETIP_SUPPFAM_DIB *PrepareSupportedServicesDIB( void *system )
-{
-    EIBNETIP_SUPPFAM_DIB    *supp;
-    uint8_t                 *supported;
-    int                     i = 0;                          // index to services data
-
-    supp = allocMemory( system, sizeof( EIBNETIP_SUPPFAM_DIB ) + NR_SUPPORTED_SERVICES * 2 -1, "SUPP SERVICES" );
-    supported = allocMemory( system, NR_SUPPORTED_SERVICES * 2, "SUPP TABLE" );
-
-    supported[i++] = EIBNETIP_CORE;
-    supported[i++] = 0x01;
-    
-    supported[i++] = EIBNETIP_DEVMGMT;
-    supported[i++] = 0x01;
-
-    supported[i++] = EIBNETIP_TUNNELING;
-    supported[i++] = 0x01;
-
-    // supported[i++] = EIBNETIP_ROUTING;
-    // supported[i++] = 0x01;
-    
-    /*
-     * should check for correct number of service entries
-     * 
-    if( i != NR_SUPPORTED_SERVICES ) {
-        logDebug( system, "Error in setting up SupportedServicesDIB (expected %d entries, got %d)", NR_SUPPORTED_SERVICES, i );
-    }
-    */
-    supp->structlength = 2 + ( NR_SUPPORTED_SERVICES * 2 );
-    supp->descriptiontypecode = SUPP_SVC_FAMILIES;
-    memcpy( &supp->serviceidandversion, supported, NR_SUPPORTED_SERVICES * 2 );
-    free( supported );
-    
-    return( supp );
+    memcpy( buf, &dib, sizeof( dib ));
+    memcpy( &buf[sizeof( dib )], supported, sizeof( supported ));
+    return( DIB_SIZE );
 }
 
 /**
@@ -749,65 +620,32 @@ static EIBNETIP_SUPPFAM_DIB *PrepareSupportedServicesDIB( void *system )
  **/
 static void handleSearchRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
-    char                    *response;            // search response
-    EIBNETIP_HPAI           *hpai_own;            // own control endpoint
-    EIBNETIP_DEVINF_DIB     *dib;                 // device information dib
-    EIBNETIP_SUPPFAM_DIB    *supp;                // supported services dib
+    uint8_t                 response[sizeof( EIBNETIP_HPAI ) + DIB_SIZE];
+    EIBNETIP_HPAI           hpai_own;             // own control endpoint
     EIBNETIP_HPAI           *hpai;
-    int                     packetsize = 0;
-    char                    *ptr;
     int                     r;
     char                    ip_text[BUFSIZE_IPADDR];
     uint32_t                src_ip = 0;
 
-    hpai = (EIBNETIP_HPAI *) rcvdata;
     if( system != EIBNETIP_SERVER ) {
-        logDebug( system, "Client received SearchRequest from %s:%d - do nothing", ip_addr( hpai->ip, ip_text ), ntohs( hpai->port ));
         return;
     }
-
-    // extract discovery endpoint
+    hpai = (EIBNETIP_HPAI *) rcvdata;
     logDebug( system, "SearchRequest from %s:%d", ip_addr( hpai->ip, ip_text ), ntohs( hpai->port ));
 
-    // prepare own hpai endpoint
-    hpai_own = allocMemory( system, sizeof( EIBNETIP_HPAI ), "Search HPAI" );
-    hpai_own->structlength = sizeof( EIBNETIP_HPAI );        // struct_length
-    hpai_own->hostprotocol = hpai->hostprotocol;
-    hpai_own->port         = htons( config.eib_port );
-    packetsize += hpai_own->structlength;
-    
-    // get my ip address for peer
-    // hpai_own->ip is a packed (unaligned) member: never write it through a uint32_t pointer
+    // own hpai endpoint, with my ip address for the peer
     r = network_getsourceaddress( hpai->ip, &src_ip );
-    hpai_own->ip = src_ip;
     if( r != 0 ) {
         logError( system, msgEIBnetNoSourceIP, r );
-    } else {
-        logDebug( system, "Source IP: %s", ip_addr( hpai_own->ip, ip_text ));
     }
-    
-    // prepare device information dib
-    dib = allocMemory( system, sizeof( EIBNETIP_DEVINF_DIB ), "Search DIB" );
-    PrepareDeviceInformationDIB( dib, hpai_own->ip );
-    packetsize += dib->structlength;
+    hpai_own.structlength = sizeof( EIBNETIP_HPAI );
+    hpai_own.hostprotocol = hpai->hostprotocol;
+    hpai_own.ip           = src_ip;
+    hpai_own.port         = htons( config.eib_port );
+    memcpy( response, &hpai_own, sizeof( hpai_own ));
+    r = sizeof( hpai_own ) + PrepareDIBs( &response[sizeof( hpai_own )], src_ip );
 
-    // prepare supported services dib
-    supp = PrepareSupportedServicesDIB( system );
-    packetsize += supp->structlength;
-
-    // prepare search response packet        
-    response = allocMemory( system, packetsize, "Search response" );
-    ptr = response;
-    ptr = mempcpy( ptr, hpai_own, hpai_own->structlength );
-    ptr = mempcpy( ptr, dib, dib->structlength );
-    ptr = mempcpy( ptr, supp, supp->structlength );
-    
-    eibNetIpSendControl( system, NULL, hpai, SEARCH_RESPONSE, (uint8_t *) response, packetsize );
-
-    free( response );
-    if( supp != NULL) free( supp );
-    free( dib );
-    free( hpai_own );
+    eibNetIpSendControl( system, NULL, hpai, SEARCH_RESPONSE, response, r );
 }
 
 
@@ -816,60 +654,26 @@ static void handleSearchRequest( void *system, uint8_t *rcvdata, uint16_t rcvdat
  **/
 static void handleDescriptionRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
-    char                        *response;            // search response
-    EIBNETIP_DEVINF_DIB         *dib;                 // device information dib
-    EIBNETIP_SUPPFAM_DIB        *supp;                // supported services dib
-    EIBNETIP_MANUFACTURER_DIB   *manu;                // manufacturer data
+    uint8_t                     response[DIB_SIZE];
     EIBNETIP_HPAI               *hpai;
     uint32_t                    my_ip;
-    int                         packetsize = 0;
     int                         r;
-    char                        *ptr;
     char                        ip_text[BUFSIZE_IPADDR];
 
-    hpai = (EIBNETIP_HPAI *) rcvdata;
     if( system != EIBNETIP_SERVER ) {
-        logDebug( system, "Client received DescriptionRequest from %s:%d - do nothing", ip_addr( hpai->ip, ip_text ), ntohs( hpai->port ));
         return;
     }
-
-    // extract discovery endpoint
+    hpai = (EIBNETIP_HPAI *) rcvdata;
     logDebug( system, "DescriptionRequest from %s:%d", ip_addr( hpai->ip, ip_text ), ntohs( hpai->port ));
 
     // get my ip address for peer
-    if( (r = network_getsourceaddress( hpai->ip, (uint32_t *)&my_ip )) != 0 ) {
+    if( (r = network_getsourceaddress( hpai->ip, &my_ip )) != 0 ) {
         logError( system, msgEIBnetNoSourceIP, r );
         return;
     }
-    
-    // prepare device information dib
-    dib = allocMemory( system, sizeof( EIBNETIP_DEVINF_DIB ), "Descr DIB");
-    PrepareDeviceInformationDIB( dib, my_ip );
-    packetsize = dib->structlength;
-
-    // prepare supported services dib
-    supp = PrepareSupportedServicesDIB( system );
-    packetsize += supp->structlength;
-
-    // prepare manufacturer data dib
-    // it's optional and there's no docmentation available - leave it out
-    manu = NULL;
-
-    // prepare description response packet        
-    response = allocMemory( system, packetsize, "Descr response" );
-    ptr = response;
-    ptr = mempcpy( ptr, dib, dib->structlength );
-    ptr = mempcpy( ptr, supp, supp->structlength );
-    if( manu != NULL ) {
-        ptr = mempcpy( ptr, manu, manu->structlength );
-    }
-    
-    eibNetIpSendControl( system, NULL, hpai, DESCRIPTION_RESPONSE, (uint8_t *) response, packetsize );
-
-    free( response );
-    if( manu != NULL) free( manu );
-    if( supp != NULL) free( supp );
-    free( dib );
+    // (no manufacturer data DIB: optional)
+    r = PrepareDIBs( response, my_ip );
+    eibNetIpSendControl( system, NULL, hpai, DESCRIPTION_RESPONSE, response, r );
 }
 
 
@@ -973,10 +777,8 @@ static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvda
                         case TUNNEL_LINKLAYER:
                             if( config.tunnelmode == cri->protocolindependentdata ) {
                                 // connection already in standard tunneling mode
-                                eibcon[channelid].connectioninfo = TUNNEL_LINKLAYER;
                             } else if( nr_clients == 0 ) {
                                 // connection mode can be changed
-                                eibcon[channelid].connectioninfo = TUNNEL_LINKLAYER;
                                 // notify our client side
                                 EIBnetClientSwitchConnectionType( TUNNEL_LINKLAYER );
                             } else {
@@ -1102,8 +904,6 @@ static void handleConnectResponse( void *system, uint8_t *rcvdata, uint16_t rcvd
         clientcon[0].sequencecounter_rcv  = 0;
         clientcon[0].status               = E_NO_ERROR;
         clientcon[0].knxaddress           = (response->crd.protocolindependentdata << 8) | response->crd.protocoldependentdata;
-        clientcon[0].statsPacketsSent     = 0;
-        clientcon[0].statsPacketsReceived = 0;
         
         // check for loopback mode (EIBnetmux' client connects back to its eibnet/ip server)
         // at this point, both server & client sides have setup their connections completely 
@@ -1124,7 +924,8 @@ static void handleConnectResponse( void *system, uint8_t *rcvdata, uint16_t rcvd
         if( clientcon[0].loopback == loopbackOn ) {
             logInfo( system, msgEIBnetLoopbackEstablished );
         } else {
-            logInfo( system, msgEIBnetTunnelEstablished, ip_addr( clientcon[0].hpai.ip, ip_text ));
+            logNotice( system, msgEIBnetTunnelEstablished, ip_addr( clientcon[0].hpai.ip, ip_text ), clientcon[0].channelid,
+                       clientcon[0].knxaddress >> 12, (clientcon[0].knxaddress >> 8) & 0x0f, clientcon[0].knxaddress & 0xff );
         }
     } else {
         clientcon[0].status               = (response->status != E_NO_ERROR) ? response->status : E_CONNECTION_TYPE;
@@ -1162,12 +963,12 @@ static void handleConnectionstateRequest( void *system, uint8_t *rcvdata, uint16
         if( connid > EIBNETIP_MAXCONNECTIONS ) connid = 0;     // invalid id from the network: use the never active slot 0
         conn = &eibcon[connid];
     } else {
-        connid = EIBnetClientGetConnectionById( response[0] );
-        if( connid >= EIBNETIP_MAXCLIENTS ) {
-            logDebug( system, "Connection %d not found in EIBnet/IP client table - ignore", response[0] );
+        if( response[0] != clientcon[0].channelid || response[0] == 0 ) {
+            logDebug( system, "Channel %d is not the tunnel to the interface - ignore", response[0] );
             return;
         }
-        conn = &clientcon[connid];
+        connid = 0;
+        conn = &clientcon[0];
     }
 
     // no active data connection with this channelid
@@ -1190,6 +991,8 @@ static void handleConnectionstateRequest( void *system, uint8_t *rcvdata, uint16
  **/
 static void handleConnectionstateResponse( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
+    char        ip_text[BUFSIZE_IPADDR];
+
     if( system != EIBNETIP_CLIENT ) {
         logDebug( system, "Server received ConnectionState response - do nothing" );
         return;
@@ -1198,11 +1001,10 @@ static void handleConnectionstateResponse( void *system, uint8_t *rcvdata, uint1
     if( rcvdata[0] != clientcon[0].channelid ) {
         logDebug( system, "Wrong heartbeat" );
     } else if( rcvdata[1] != E_NO_ERROR ) {
-        logDebug( system, "Heartbeat failed - wrong status, connection closed" );
+        logNotice( system, msgEIBnetTunnelClosed, ip_addr( clientcon[0].hpai.ip, ip_text ), "heartbeat response with error status" );
         eibNetClearConnection( &clientcon[0], 0 );
     } else {
         logDebug( system, "Heartbeat response" );
-        clientcon[0].counter = 0;          // number of "outstanding" heartbeats
     }
     // signal heartbeat thread
     pth_cond_notify( clientcon[0].condResponse, TRUE );
@@ -1235,12 +1037,12 @@ static void handleDisconnectRequest( void *system, uint8_t *rcvdata, uint16_t rc
         if( connid > EIBNETIP_MAXCONNECTIONS ) connid = 0;     // invalid id from the network: use the never active slot 0
         conn = &eibcon[connid];
     } else {
-        connid = EIBnetClientGetConnectionById( response[0] );
-        if( connid >= EIBNETIP_MAXCLIENTS ) {
-            logDebug( system, "Connection %d not found in EIBnet/IP client table - ignore", response[0] );
+        if( response[0] != clientcon[0].channelid || response[0] == 0 ) {
+            logDebug( system, "Channel %d is not the tunnel to the interface - ignore", response[0] );
             return;
         }
-        conn = &clientcon[connid];
+        connid = 0;
+        conn = &clientcon[0];
     }
 
     // server: only the client that owns the channel may close it (2.0.8)
@@ -1256,6 +1058,9 @@ static void handleDisconnectRequest( void *system, uint8_t *rcvdata, uint16_t rc
     }
 
     // close channel
+    if( system == EIBNETIP_CLIENT ) {
+        logNotice( system, msgEIBnetTunnelClosed, ip_addr( clientcon[0].hpai.ip, ip_text ), "disconnect request from the interface" );
+    }
     eibNetClearConnection( conn, 0 );
 
     // send response frame
@@ -1425,7 +1230,6 @@ static void mgmtSend( void *system, uint8_t ch, uint8_t *cemi, int cemilen )
 
     if( !mgmtTimerRunning ) {
         attr = pth_attr_new();
-        pth_attr_set( attr, PTH_ATTR_JOINABLE, FALSE );
         pth_attr_set( attr, PTH_ATTR_NAME, "EIBnetMgmtTimer" );
         if( pth_spawn( attr, mgmtTimer, NULL ) != NULL ) {
             mgmtTimerRunning = 1;
@@ -1519,10 +1323,6 @@ static void cEMI_Mgmt_Server( void *system, uint8_t channelid, uint8_t *rcvdata,
     uint8_t     oi, pid, noe;
     uint16_t    six;
     uint8_t     error = 0;
-
-    // on the client: do nothing
-    if( system == EIBNETIP_CLIENT )
-        return;
 
     if( rcvdatalen < 1 || rcvdata[0] > rcvdatalen ) return;
     c    = &rcvdata[rcvdata[0]];                    // skip connection header (structlength)
@@ -1642,7 +1442,6 @@ unsigned char *eibNetModifyRequest( void *system, unsigned char *buf, uint16_t l
     
     new = allocMemory( system, len, "Request modify" );
     memcpy( new, buf, len );
-    // memset( new, '\0', sizeof( EIBNETIP_HEADER ) + sizeof( EIBNETIP_COMMON_CONNECTION_HEADER ));
     
     // create eibnet/ip tunneling request
     // format of request: eibnetip header, connection header, cemi frame, data

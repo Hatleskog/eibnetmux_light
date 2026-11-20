@@ -68,8 +68,6 @@
 #include "include/eibnetip_private.h"
 
 
-#define  THIS_MODULE    logModuleConfig
-
 
 /*
  * function declarations
@@ -223,15 +221,10 @@ int ConfigLoad( int argc, char **argv )
     int                 c;
     struct in_addr      fixed_address;
     
-    config.system_name        = strdup( basename( argv[0] ));
-    config.hostname           = malloc( 64 );
-    gethostname( config.hostname, 64 );
     config.ip                 = 0;
     config.eib_ip             = INADDR_ANY;
     config.eib_port           = EIBNETIP_PORT_NUMBER;
-    config.eibConnectionType  = eibConEIBNetIPTunnel;
     config.tunnelmode         = 0;
-    config.servers            = SERVER_EIBNET;      // the KNXnet/IP server always runs
     config.log_level          = zlogLevelFatal | zlogLevelCritical | zlogLevelError | zlogLevelWarning;
     config.log_dest           = strdup( "stderr" );
     config.dump               = FALSE;
@@ -264,12 +257,7 @@ int ConfigLoad( int argc, char **argv )
                     fprintf( stderr, "Invalid IP address '%s' for -A/--address\n", optarg );
                     return( -1 );
                 } else {
-                    fprintf( stderr, "Warning:\n" );
-                    fprintf( stderr, "  You are overriding the standard source IP address determination mechanism.\n" );
-                    fprintf( stderr, "  No check has been made for the validity of the specified IP address '%s'\n", optarg );
-                    fprintf( stderr, "  It is up to you to make sure that this is the correct address.\n" );
-                    fprintf( stderr, "  In particular, remember that this address is embedded in EIBnet/IP packets\n" );
-                    fprintf( stderr, "  and peers expect your system to listen on it.\n" );
+                    fprintf( stderr, "Warning: -A %s overrides the source address from the routing table (not checked; peers must reach it)\n", optarg );
                     config.ip = fixed_address.s_addr;
                 } 
                 break;
@@ -299,7 +287,6 @@ int ConfigLoad( int argc, char **argv )
             *ptr++ = '\0';
         }
         
-        // !!! use adns
         h = gethostbyname( config.eibConnectionParam );
         if( !h ) {
             fprintf( stderr, "Unknown KNX IP interface '%s'\n", config.eibConnectionParam );
@@ -321,8 +308,6 @@ int ConfigLoad( int argc, char **argv )
  */
 void configRelease( void )
 {
-    if( config.system_name != NULL ) free( config.system_name );
-    if( config.hostname != NULL ) free( config.hostname );
     if( config.eibConnectionParam != NULL ) free( config.eibConnectionParam );
     if( config.log_dest != NULL ) free( config.log_dest );
 }

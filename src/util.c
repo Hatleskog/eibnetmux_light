@@ -46,19 +46,6 @@ void *allocMemory( void *module, size_t size, char *description )
     return( ptr );
 }
 
-void *reallocMemory( void *module, void *org, size_t size )
-{
-    void    *ptr;
-
-    ptr = realloc( org, size );
-    if( ptr == NULL ) {
-        logFatal( module, msgMemory, "realloc" );
-        Shutdown();
-    }
-    return( ptr );
-}
-
-
 /*
  * other functions
  */
@@ -78,8 +65,6 @@ char *hexdump( void *module, void *string, int len )
     unsigned char   *ptr;
     char            *buf;
 
-    if( len == 0 )
-        len = strlen( string );
     buf = allocMemory( module, len *3 +1, "hexdump" );
     
     ptr = string;

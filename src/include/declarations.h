@@ -35,7 +35,6 @@ extern void     configRelease( void );
 extern void     Usage( FILE *fp, char *progname );
 
 // network.c
-extern int      init_network( void );
 extern int      network_getsourceaddress( uint32_t dest, uint32_t *src );
 
 // util.c
@@ -44,9 +43,6 @@ extern int      exitStatus;
 extern char     *hexdump( void *logger, void *string, int len );
 extern char     *ip_addr( uint32_t ip, char *buf );
 extern void     *allocMemory( void *logger, size_t size, char *description );
-extern void     *reallocMemory( void *logger, void *org, size_t size );
-// extern void     *mempcpy( void *dest, void *source, uint16_t len );
-extern void     AbortSignalHandler( int signal );
 extern uint32_t getConnectionId( void *logger );
 
 // server.c
@@ -55,7 +51,6 @@ extern void     *EIBnetServer( void *arg );
 // client.c
 extern void     EIBnetClientSwitchConnectionType( uint8_t type );
 extern void     *EIBnetClient( void *arg );
-extern int      EIBnetClientGetConnectionById( uint8_t channelid );
 
 // eibnetip.c
 extern unsigned char *eibNetModifyRequest( void *, unsigned char *buf, uint16_t len, uint8_t type );
@@ -63,13 +58,9 @@ extern unsigned char *eibNetModifyRequest( void *, unsigned char *buf, uint16_t 
 /*
  * global variables declarations
  */
-extern boolean                  exitSelected;
-extern uint8_t                  runMode;
 extern sConfig                  config;
-extern uint32_t                 MyIpAddress;
 extern sShutdownHandlers        callbacks[shutdownEntries];
 extern pth_t                    tid_main;
-extern time_t                   startupTime;
 
 
 #endif /*DECLARATIONS_H_*/

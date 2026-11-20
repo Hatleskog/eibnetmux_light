@@ -68,8 +68,6 @@ struct pthc_thread {
 
 struct pthc_attr {
     char                name[40];
-    int                 joinable;
-    int                 prio;
 };
 
 struct pthc_event {
@@ -376,18 +374,6 @@ pth_attr_t pth_attr_new( void )
 
     if( a != NULL ) {
         strcpy( a->name, "unknown" );
-        a->joinable = TRUE;
-    }
-    return( a );
-}
-
-
-pth_attr_t pth_attr_of( pth_t t )
-{
-    pth_attr_t  a = pth_attr_new();
-
-    if( a != NULL && t != NULL ) {
-        snprintf( a->name, sizeof( a->name ), "%s", t->name );
     }
     return( a );
 }
@@ -402,12 +388,6 @@ int pth_attr_set( pth_attr_t a, int field, ... )
     switch( field ) {
         case PTH_ATTR_NAME:
             snprintf( a->name, sizeof( a->name ), "%s", va_arg( ap, char * ));
-            break;
-        case PTH_ATTR_JOINABLE:
-            a->joinable = va_arg( ap, int );
-            break;
-        case PTH_ATTR_PRIO:
-            a->prio = va_arg( ap, int );     /* priorities are not used with POSIX threads */
             break;
     }
     va_end( ap );
@@ -663,7 +643,8 @@ int pth_nap( pth_time_t naptime )
     ensure_init();
     req.tv_sec = naptime.tv_sec;
     req.tv_nsec = naptime.tv_usec * 1000;
-    return( sleep_released( &req ) == 0 ? TRUE : FALSE );
+    sleep_released( &req );
+    return( TRUE );
 }
 
 
@@ -705,17 +686,12 @@ static void mutex_drop( pth_mutex_t *m )
 }
 
 
-int pth_mutex_acquire( pth_mutex_t *m, int tryonly, pth_event_t ev )
+int pth_mutex_acquire( pth_mutex_t *m )
 {
-    (void)ev;       /* eibnetmux never uses an event here */
     ensure_init();
     if( m->owner == self_t ) {
         m->count++;
         return( TRUE );
-    }
-    if( tryonly && m->owner != NULL ) {
-        errno = EBUSY;
-        return( FALSE );
     }
     mutex_take( m, 1 );
     return( TRUE );
@@ -891,7 +867,7 @@ static int would_block( int err )
  * note: like Pth, a blocking descriptor makes this call wait for data
  * even if MSG_DONTWAIT is passed in flags
  */
-ssize_t pth_recvfrom_ev( int fd, void *buf, size_t nbytes, int flags, struct sockaddr *from, socklen_t *fromlen, pth_event_t ev )
+ssize_t pth_recvfrom( int fd, void *buf, size_t nbytes, int flags, struct sockaddr *from, socklen_t *fromlen )
 {
     ssize_t rc;
     int     w;
@@ -900,17 +876,11 @@ ssize_t pth_recvfrom_ev( int fd, void *buf, size_t nbytes, int flags, struct soc
     for( ;; ) {
         rc = recvfrom( fd, buf, nbytes, flags | MSG_DONTWAIT, from, fromlen );
         if( rc >= 0 || (!would_block( errno ) && errno != EINTR) ) return( rc );
-        if( (w = wait_fd( fd, POLLIN, ev )) <= 0 ) {
+        if( (w = wait_fd( fd, POLLIN, NULL )) <= 0 ) {
             if( w == 0 ) errno = EINTR;
             return( -1 );
         }
     }
-}
-
-
-ssize_t pth_recvfrom( int fd, void *buf, size_t nbytes, int flags, struct sockaddr *from, socklen_t *fromlen )
-{
-    return( pth_recvfrom_ev( fd, buf, nbytes, flags, from, fromlen, NULL ));
 }
 
 

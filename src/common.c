@@ -34,34 +34,10 @@
 #include "include/eibnetip_private.h"
 
 
-#define THIS_MODULE NULL
-
 /*
  * local functions
  */
 static int      eibNetIpSendWithWait( void *system, EIBNETIP_CONNECTION *conn, int sock, EIBNETIP_HPAI *receiver, uint16_t service_type, uint8_t *senddata, uint16_t data_size );
-
-
-/**
- * extract cemi data from eibnet/ip receive buffer, beginning at actual start of cemi part
- **/
-void eibCemiExtract( CEMI_L_DATA_MESSAGE *cemi, uint8_t *rcvdata )
-{
-    cemi->mc = rcvdata[0];
-    
-    if( cemi->mc == L_DATA_REQ || cemi->mc == L_DATA_CON || cemi->mc == L_DATA_IND ) {
-        cemi->addil = rcvdata[1];
-        if( cemi->addil > 0 ) {
-            cemi->addi = &rcvdata[2];
-        }
-        cemi->ctrl1   = rcvdata[2+ cemi->addil];
-        cemi->ctrl2   = rcvdata[2+ cemi->addil +1];
-        cemi->saddr   = (uint16_t)rcvdata[2+ cemi->addil +2];
-        cemi->daddr   = (uint16_t)rcvdata[2+ cemi->addil +4];
-        cemi->datal   = rcvdata[2+ cemi->addil +6];
-        cemi->data    = &rcvdata[2+ cemi->addil +8]; // siemens ip router sends 00 before actual data
-    }
-}
 
 
 /*
@@ -80,7 +56,6 @@ void eibNetClearConnection( EIBNETIP_CONNECTION *conn, int init )
     conn->sequencecounter_rcv  = 0;
     conn->sequencecounter_sent = 0;
     conn->connectiontype       = 0;
-    conn->connectioninfo       = 0;
     conn->lastHeartBeat        = 0;
     conn->status               = E_NO_ERROR;
     conn->knxaddress           = 0;
@@ -92,16 +67,7 @@ void eibNetClearConnection( EIBNETIP_CONNECTION *conn, int init )
     conn->nextsend.tv_sec      = 0;
     conn->nextsend.tv_usec     = 0;
     conn->counter              = 0;
-    conn->threadid             = 0;
-    
-    /*
-    $$$ BUG: if eibNetIpSendWithWait() is waiting, the following will remove data from under its feet
-    if( conn->mtxResponse  != 0 ) free( conn->mtxResponse );
-    if( conn->condResponse != 0 ) free( conn->condResponse );
-    conn->mtxResponse          = NULL;
-    conn->condResponse         = NULL;
-    */
-    
+
     if( init != 0 ) {
         conn->mtxResponse      = NULL;
         conn->condResponse     = NULL;
@@ -195,25 +161,21 @@ void eibNetIpSend( void *module, int sock, EIBNETIP_HPAI *receiver, uint16_t ser
 
     switch( receiver->hostprotocol ) {
         case IPV4_UDP:
-            // send UDP packet
-            // UDPSendData( ( uint8_t *) &p, p.head.totalsize, &udph, &iph );
             bzero( (void *)&dest, sizeof( dest ));
             dest.sin_family = AF_INET;
             dest.sin_addr.s_addr = receiver->ip;
             dest.sin_port = receiver->port;
             dest_len = sizeof( dest );
             pth_sendto( sock, (void *)p, len, 0 /* flags */, (struct sockaddr *)&dest, dest_len );
-            // log
-            dump = hexdump( module, p, len );
-            if( module == EIBNETIP_CLIENT ) {
+            if( logGetLevel() & (zlogLevelTrace | zlogLevelCustom0) ) {        // hexdump only when tracing (1.1.0)
+                dump = hexdump( module, p, len );
+                if( module == EIBNETIP_CLIENT ) {
                     logTraceClient( module, msgFrameSent, ip_addr( receiver->ip, ip_text ), ntohs( receiver->port ), dump );
-            } else if( module == EIBNETIP_SERVER ) {
+                } else {
                     logTraceServer( module, msgFrameSent, ip_addr( receiver->ip, ip_text ), ntohs( receiver->port ), dump );
+                }
+                free( dump );
             }
-            free( dump );
-            break;
-        case IPV4_TCP:
-            logDebug( module, "TCP currently not supported..." );
             break;
         default:
             logDebug( module, "Unsupported hostprotocol:0x%02x", receiver->hostprotocol );
@@ -231,15 +193,17 @@ void eibNetIpSend( void *module, int sock, EIBNETIP_HPAI *receiver, uint16_t ser
 static int eibNetIpSendWithWait( void *system, EIBNETIP_CONNECTION *conn, int sock, EIBNETIP_HPAI *receiver, uint16_t service_type, uint8_t *senddata, uint16_t data_size )
 {
     pth_event_t     ev_wakeup;
-    time_t          secs;
     uint8_t         retries;
     int             rc;
-    
+    int             timeout;
+
+    // 1 s for TUNNELLING_ACK / DEVICE_CONFIGURATION_ACK, 10 s for CONNECT_RESPONSE, 5 s for heartbeats (1.1.0)
+    timeout = (service_type == CONNECTIONSTATE_REQUEST) ? HEARTBEAT_RESPONSE_TIMEOUT :
+              (service_type == CONNECT_REQUEST) ? CONNECT_REQUEST_TIMEOUT : ACKNOWLEDGEMENT_TIMEOUT;
     rc = -1;
     for( retries = 0; retries < MAX_RESENDS; retries++ ) {
-        secs = time( NULL ) + ACKNOWLEDGEMENT_TIMEOUT;
-        ev_wakeup = pth_event( PTH_EVENT_TIME, pth_time( secs, 0 ));
-        pth_mutex_acquire( conn->mtxResponse, FALSE, NULL );
+        ev_wakeup = pth_event( PTH_EVENT_TIME, pth_timeout( timeout, 0 ));
+        pth_mutex_acquire( conn->mtxResponse );
 
         eibNetIpSend( system, sock, receiver, service_type, senddata, data_size );
 
@@ -309,7 +273,6 @@ void eibNetDistribute( void *system, EIBNETIP_QUEUE *pQueue, uint8_t connid )
     hpai_client.port         = conn->hpai.port;
     
     // finally, send tunneling request without waiting for any response
-    // statsTotalSent++;
     if( system == EIBNETIP_SERVER ) {
         eibNetIpSend( EIBNETIP_SERVER, sock_eibserver, &hpai_client, TUNNELLING_REQUEST, request, length );
     } else {

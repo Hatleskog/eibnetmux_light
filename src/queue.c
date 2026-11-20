@@ -26,7 +26,6 @@
 #include "include/log.h"
 #include "include/eibnetip_private.h"
 
-#define THIS_MODULE NULL
 
 /*
  * local variables
@@ -39,14 +38,8 @@ static uint32_t         queueRequestNumber;
 static pth_mutex_t      mtxQueueMgmt;                               // serialize queue modifications
 
 /*
- * forwarder wake-ups (2.0.10)
- * Until 2.0.9 the EIBnet/IP server forwarder and the (since removed) socket and EIBD server forwarders all
- * waited on condQueueServer. A notification only wakes threads that are waiting at that moment: one sent while a forwarder
- * was walking the queue, writing a log line or waiting for a mutex was lost, and one forwarder could consume the
- * wake-up meant for another. The entry then waited for the next timed wake-up (resend timer, up to 5 s, or 15 s).
- * Now every forwarder has its own condition and a sticky 'pending' flag. queueNotify() sets the flag under
- * mtxQueueWakeup and signals; queueWait() checks the flag under the same mutex before it waits and clears it, so a
- * notification sent at any time makes the next queueWait() return at once.
+ * forwarder wake-ups (2.0.10): one condition and a sticky 'pending' flag per forwarder, so a queueNotify()
+ * sent while the forwarder is busy makes its next queueWait() return at once (no lost wake-ups)
  */
 #define QUEUE_WAKEUP_MODULES    2                                   // client, server (bit 0..1)
 static struct {
@@ -70,14 +63,14 @@ void queueInit( void )
     
     // set bitmask for all possible eibnet/ip client connections
     clientMaskUnused = 0;
-    for( loop = EIBNETIP_MAXCLIENTS; loop < sizeof( clientmask_t ) * 8; loop++ ) {
+    for( loop = EIBNETIP_MAXCLIENTS; loop < (int) sizeof( clientmask_t ) * 8; loop++ ) {
         clientMaskUnused |= ((clientmask_t)1 << loop);
     }
     clientMaskUnused = ~clientMaskUnused;
     
     // set bitmask for all possible eibnet/ip server connections
     eibnetMaskUnused = 0;
-    for( loop = EIBNETIP_MAXCONNECTIONS +1; loop < sizeof( connmask_t ) * 8; loop++ ) {
+    for( loop = EIBNETIP_MAXCONNECTIONS +1; loop < (int) sizeof( connmask_t ) * 8; loop++ ) {
         eibnetMaskUnused |= ((connmask_t)1 << loop);
     }
     eibnetMaskUnused = ~eibnetMaskUnused;
@@ -106,7 +99,7 @@ void queueNotify( unsigned int modules )
 {
     int     loop;
     
-    pth_mutex_acquire( &mtxQueueWakeup, FALSE, NULL );
+    pth_mutex_acquire( &mtxQueueWakeup );
     for( loop = 0; loop < QUEUE_WAKEUP_MODULES; loop++ ) {
         if( modules & (1 << loop) ) {
             queueWakeup[loop].pending = TRUE;
@@ -135,7 +128,7 @@ int queueWait( unsigned int module, pth_event_t ev )
     if( idx >= QUEUE_WAKEUP_MODULES ) {
         return( FALSE );
     }
-    pth_mutex_acquire( &mtxQueueWakeup, FALSE, NULL );
+    pth_mutex_acquire( &mtxQueueWakeup );
     if( queueWakeup[idx].pending == FALSE ) {
         pth_cond_await( &queueWakeup[idx].cond, &mtxQueueWakeup, ev );
     }
@@ -154,7 +147,7 @@ int queueWait( unsigned int module, pth_event_t ev )
  * 
  * \return                          pointer to head of queue
  */
-EIBNETIP_QUEUE *queueGetHead( void *module, eQueueType type  )
+EIBNETIP_QUEUE *queueGetHead( void *module, eQueueModule type  )
 {
     return( queueGetNext( module, NULL, type ));
 }
@@ -169,9 +162,9 @@ EIBNETIP_QUEUE *queueGetHead( void *module, eQueueType type  )
  * 
  * \return                          pointer to next item of queue, head if pQueue == NULL
  */
-EIBNETIP_QUEUE *queueGetNext( void *module, EIBNETIP_QUEUE *pQueue, eQueueType type )
+EIBNETIP_QUEUE *queueGetNext( void *module, EIBNETIP_QUEUE *pQueue, eQueueModule type )
 {
-    pth_mutex_acquire( &mtxQueueMgmt, FALSE, NULL );
+    pth_mutex_acquire( &mtxQueueMgmt );
     if( pQueue == NULL ) {
         pQueue = queueHead;
     } else {
@@ -202,7 +195,7 @@ EIBNETIP_QUEUE *queueGetNext( void *module, EIBNETIP_QUEUE *pQueue, eQueueType t
  */
 void queueItemInactive( void *module, EIBNETIP_QUEUE *pQueue )
 {
-    pth_mutex_acquire( &mtxQueueMgmt, FALSE, NULL );
+    pth_mutex_acquire( &mtxQueueMgmt );
     if( pQueue != NULL ) {
         pQueue->active--;
         logDebug( module, "Set queue entry %d inactive: active count %d", pQueue->nr, pQueue->active );
@@ -221,7 +214,7 @@ void queueItemInactive( void *module, EIBNETIP_QUEUE *pQueue )
  * 
  * \return                          pointer to next queue entry to work on
  */
-EIBNETIP_QUEUE * queueMarkDone( void *module, EIBNETIP_QUEUE *pQueue, eQueueType type )
+EIBNETIP_QUEUE * queueMarkDone( void *module, EIBNETIP_QUEUE *pQueue, eQueueModule type )
 {
     EIBNETIP_QUEUE  *retval;
     
@@ -266,7 +259,7 @@ EIBNETIP_QUEUE * queueMarkDone( void *module, EIBNETIP_QUEUE *pQueue, eQueueType
  * 
  * \return                          pointer to new first queue entry
  */
-EIBNETIP_QUEUE * queueRemoveRequest( void *module, EIBNETIP_QUEUE *pQueue, eQueueType type )
+EIBNETIP_QUEUE * queueRemoveRequest( void *module, EIBNETIP_QUEUE *pQueue, eQueueModule type )
 {
     EIBNETIP_QUEUE  *nextEntry;
     
@@ -285,7 +278,7 @@ EIBNETIP_QUEUE * queueRemoveRequest( void *module, EIBNETIP_QUEUE *pQueue, eQueu
     
     // remove entry from queue
     nextEntry = NULL;
-    pth_mutex_acquire( &mtxQueueMgmt, FALSE, NULL );
+    pth_mutex_acquire( &mtxQueueMgmt );
     if( pQueue->next != NULL ) {
         pQueue->next->prev = pQueue->prev;
         nextEntry = queueGetNext( module, pQueue, type );
@@ -349,25 +342,21 @@ void queueAddRequestOwner( void *module, unsigned char *buf, int len, eQueueType
         pending_client &= clientMaskUnused;
     }
     if( type & queueTypeServers ) {
-        if( config.servers & SERVER_EIBNET ) {
-            pending_channels |= queueModuleServer;
-            
-            // set all bits of pending_eibnet
-            pending_eibnet--;
-            pending_eibnet &= eibnetMaskUnused;
-            pending_eibnet &= ~(connmask_t)1;            // channel 0 is never used
-            
-            // remove originator if required
-            if( type & queueTypeExcludeEibnet) {
-                pending_eibnet &= ~((connmask_t)1 << originator);
-            }
+        pending_channels |= queueModuleServer;
+
+        // set all bits of pending_eibnet
+        pending_eibnet--;
+        pending_eibnet &= eibnetMaskUnused;
+        pending_eibnet &= ~(connmask_t)1;            // channel 0 is never used
+
+        // remove originator if required
+        if( type & queueTypeExcludeEibnet) {
+            pending_eibnet &= ~((connmask_t)1 << originator);
         }
     }
     if( type & queueTypeOriginator ) {
-        if( config.servers & SERVER_EIBNET ) {
-            pending_channels |= queueModuleServer;
-            pending_eibnet |= ((connmask_t)1 << originator);
-        }
+        pending_channels |= queueModuleServer;
+        pending_eibnet |= ((connmask_t)1 << originator);
     }
     
     // transport connection owner: only this connection gets the frame (2.0.9)
@@ -405,7 +394,7 @@ void queueAddRequestOwner( void *module, unsigned char *buf, int len, eQueueType
     pQueue->pending_channels = pending_channels;
     
     // append entry to queue
-    pth_mutex_acquire( &mtxQueueMgmt, FALSE, NULL );
+    pth_mutex_acquire( &mtxQueueMgmt );
     if( queueHead == NULL ) {
         queueHead = pQueue;
         pQueue->prev = NULL;

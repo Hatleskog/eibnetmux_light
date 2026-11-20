@@ -90,7 +90,9 @@ static void serverDisconnect( int loop )
     disconn.control_endpoint.hostprotocol = IPV4_UDP;
     disconn.control_endpoint.ip           = eibcon[loop].ipSource;
     disconn.control_endpoint.port         = htons( config.eib_port );
-    (void) eibNetIpSendControl( EIBNETIP_SERVER, NULL, &eibcon[loop].hpai, DISCONNECT_REQUEST, (uint8_t *) &disconn, sizeof( disconn ));
+    // to the client's control endpoint (1.1.0; before, its data endpoint - Calimero/openHAB ignored it there)
+    (void) eibNetIpSendControl( EIBNETIP_SERVER, NULL, (eibcon[loop].hpaiControl.structlength == sizeof( EIBNETIP_HPAI )) ? &eibcon[loop].hpaiControl : &eibcon[loop].hpai,
+                                DISCONNECT_REQUEST, (uint8_t *) &disconn, sizeof( disconn ));
     eibNetClearConnection( &eibcon[loop], 0 );
 }
 
@@ -102,7 +104,7 @@ static void serverShutdown( void )
     callbacks[shutdownEIBnetServer].flag = 0;
     
     // kill threads so we don't initiate any new actions
-    if( tid_fwdserver != 0 ) pth_abort( tid_fwdserver );    // !!! maybe should use pth_cancel and set cancellation points in forwarder
+    if( tid_fwdserver != 0 ) pth_abort( tid_fwdserver );
     if( tid_receiver != 0 ) pth_abort( tid_receiver );
 
     for( loop = 1; loop <= EIBNETIP_MAXCONNECTIONS; loop++ ) {
@@ -139,7 +141,6 @@ void *EIBnetServerForward( void *arg )
 {
     EIBNETIP_QUEUE          *pQueue;
     pth_event_t             ev_wakeup;
-    sigset_t                signal_set;
     uint8_t                 loop;
     connmask_t              pending;
     time_t                  secs;
@@ -147,15 +148,10 @@ void *EIBnetServerForward( void *arg )
     struct timeval          resend;
     connmask_t              blocked;            // connections with an unacknowledged request in this pass
     boolean                 rewalk = FALSE;
+    time_t                  nextSweep = 0;
 
     logDebug( THIS_MODULE, "Forwarder thread started" );
 
-    /* block signals */
-    pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGINT );
-    sigaddset( &signal_set, SIGPIPE );
-    pth_sigmask( SIG_SETMASK, &signal_set, NULL );
-    
     gettimeofday( &now, NULL );
     secs = now.tv_sec +1;
     resend.tv_sec = 0;
@@ -168,7 +164,6 @@ void *EIBnetServerForward( void *arg )
             queueWait( queueModuleServer, ev_wakeup );     // own condition, no lost wake-ups (2.0.10)
             logDebug( THIS_MODULE, "Wake-up call %ld", (long) time( NULL ));
             if( pth_event_status( ev_wakeup ) != PTH_STATUS_OCCURRED ) {
-                // logDebug( THIS_MODULE, "Entry found on forwarder queue" );
             }
             pth_event_free( ev_wakeup, PTH_FREE_ALL );
         }
@@ -237,7 +232,6 @@ void *EIBnetServerForward( void *arg )
                     if( eibcon[loop].channelid == 0 || eibcon[loop].loopback == loopbackOn ||
                         eibcon[loop].connectiontype == DEVICE_MGMT_CONNECTION ) {
                         pQueue->pending_eibnet &= ~((connmask_t)1 << loop);
-                        // logDebug( THIS_MODULE, "Do not send to connection %d", eibcon[loop].connectionid );
                     } else if( pending & 0x01 ) {
                         // send request
                         // mark for resend after 5 seconds if not acknowledged
@@ -263,7 +257,7 @@ void *EIBnetServerForward( void *arg )
                                 logDebug( THIS_MODULE, "%sSend request to connection %d (%d)",
                                           (eibcon[loop].counter == 0) ? "" : "Re-", eibcon[loop].connectionid, eibcon[loop].counter );
                                 eibNetDistribute( THIS_MODULE, pQueue, loop );
-                                eibcon[loop].nextsend.tv_sec = now.tv_sec + ACKNOWLEDGEMENT_TIMEOUT;
+                                eibcon[loop].nextsend.tv_sec = now.tv_sec + SERVER_ACK_TIMEOUT;
                                 eibcon[loop].nextsend.tv_usec = now.tv_usec;
                                 if( resend.tv_sec == 0 ) {
                                     // if it is not 0, it must be less than (or equal to) this
@@ -297,6 +291,18 @@ void *EIBnetServerForward( void *arg )
             }
         }
         
+        // channels without a heartbeat (CONNECTIONSTATE_REQUEST) for 120 s are closed (1.1.0; before, only
+        // at the next CONNECT_REQUEST - until then frames were still queued and resent to them)
+        if( now.tv_sec >= nextSweep ) {
+            nextSweep = now.tv_sec + 10;
+            for( loop = 1; loop <= EIBNETIP_MAXCONNECTIONS; loop++ ) {
+                if( eibcon[loop].channelid != 0 && eibcon[loop].lastHeartBeat < now.tv_sec - HEARTBEAT_REQUEST_TIMEOUT ) {
+                    logNotice( THIS_MODULE, msgEIBnetIdle, eibcon[loop].channelid );
+                    serverDisconnect( loop );
+                }
+            }
+        }
+
         // find out when we need to wake up at the latest to resend a request
         // hopefully, that won't be necessary as the acknowledgement has been received by then
         // but you never know
@@ -386,7 +392,6 @@ void *EIBnetServer( void *arg )
     struct ifconf           *ifnetconfig;
     struct ifreq            *ifconfig;
     pth_attr_t              thread_attr;
-    sigset_t                signal_set;
     unsigned char           *buf;
     int                     addrlen;
     ssize_t                 bytes_read;
@@ -397,12 +402,6 @@ void *EIBnetServer( void *arg )
     
     logInfo( THIS_MODULE, msgStartupEIBnetServer );
 
-    /* block signals */
-    pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGINT );
-    sigaddset( &signal_set, SIGPIPE );
-    pth_sigmask( SIG_SETMASK, &signal_set, NULL );
-    
     /*
      * initialize connection table
      */
@@ -422,7 +421,6 @@ void *EIBnetServer( void *arg )
      * start forwarder thread
      */
     thread_attr = pth_attr_new();
-    pth_attr_set( thread_attr, PTH_ATTR_JOINABLE, FALSE );
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetServerForward" );
     if( (tid_fwdserver = pth_spawn( thread_attr, EIBnetServerForward, NULL )) == NULL ) {
         logFatal( THIS_MODULE, msgInitThread, "EIBnetServerForward" );
@@ -477,7 +475,7 @@ void *EIBnetServer( void *arg )
     }
     free( buf );
     free( ifnetconfig );
-    buf = NULL;     // important!!!
+    buf = NULL;     // the receive loop allocates its own buffer
     
     if( sock_eibserver < 0 || bind( sock_eibserver, (struct sockaddr*)&server, sizeof( server )) == -1 ) {
         // e.g. UDP port in use: stop with exit status 1, so systemd restarts us (1.0.1; before, the daemon
@@ -490,50 +488,30 @@ void *EIBnetServer( void *arg )
     while( true ) {
         pth_yield( NULL );
         
-        // the request buffer - will be freed by EIBnetTunnelForward
+        // the request buffer - may be kept by the protocol handler (queued for the forwarders)
         if( buf == NULL ) {
-            buf = allocMemory( THIS_MODULE, EIBNETIP_FRAME_SIZE, "Receive buffer" );                     // too big ??? !!!
+            buf = allocMemory( THIS_MODULE, EIBNETIP_FRAME_SIZE, "Receive buffer" );
         }
+        addrlen = sizeof( client );
         bzero( (void *)&client, sizeof( client ));
-
-        while( true ) {
-            pth_yield( NULL );
-            bytes_read = pth_recvfrom( sock_eibserver, (void*)buf, EIBNETIP_FRAME_SIZE, MSG_DONTWAIT, (struct sockaddr*)&client, (socklen_t *)&addrlen );
-            if( bytes_read == -1 ) {
-                if( errno == EAGAIN ) {
-                    // socket is non-blocking and no data available yet
-                    continue;
-                } else {
-                    // error condition on socket
-                    logDebug( THIS_MODULE, "Error reading EIBnet/IP request from client - ignoring: %d - %s", errno, strerror( errno ));
-                    break;
-                }
+        bytes_read = pth_recvfrom( sock_eibserver, (void*)buf, EIBNETIP_FRAME_SIZE, 0, (struct sockaddr*)&client, (socklen_t *)&addrlen );
+        if( bytes_read <= 0 ) {
+            if( bytes_read < 0 ) {
+                logDebug( THIS_MODULE, "Error reading EIBnet/IP request from client - ignoring: %d - %s", errno, strerror( errno ));
             }
-            if( bytes_read > 0 ) {
-                if( bytes_read >= EIBNETIP_FRAME_SIZE ) {
-                    logDebug( THIS_MODULE, "Maximum frame size matched or exceeded (%d bytes)", (int) bytes_read );
-                }
-                break;
-            }
-        }
-        if( bytes_read == -1 ) {
-            // handle error condition on socket
             continue;
         }
         len = (int)bytes_read;
-        
+
         routeBack( buf, len, &client );
 
-        dump = hexdump( EIBNETIP_SERVER, buf, len );
-        logTraceServer( EIBNETIP_SERVER, msgFrameReceived, ip_addr( client.sin_addr.s_addr, ip_text ), ntohs( client.sin_port ), dump );
-        free( dump );
-        if( len >= 0 ) {
-            if( (tmp = EIBnetIPProtocolHandler( EIBNETIP_SERVER, buf, len )) > 0 ) {
-                // request has not finished completely
-                // allocate new buffer
-                // old one will/must be freed by other code (e.g. eibTunnelForward)
-                buf = NULL;
-            }
+        if( logGetLevel() & zlogLevelCustom0 ) {
+            dump = hexdump( EIBNETIP_SERVER, buf, len );
+            logTraceServer( EIBNETIP_SERVER, msgFrameReceived, ip_addr( client.sin_addr.s_addr, ip_text ), ntohs( client.sin_port ), dump );
+            free( dump );
+        }
+        if( EIBnetIPProtocolHandler( EIBNETIP_SERVER, buf, len ) > 0 ) {
+            buf = NULL;         // buffer kept, allocate a new one
         }
     }
     

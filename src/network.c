@@ -37,43 +37,6 @@
 #include "include/log.h"
 
 
-// globals
-uint32_t MyIpAddress;
-
- 
-int init_network( void )
-{
-        struct hostent  *h;
-        char            *name;
-        u_long          *ptr;
-
-        if( config.ip != 0 ) {
-                MyIpAddress = config.ip;
-                return( 0 );
-        }
-        
-        if( !config.hostname || strlen( config.hostname ) == 0 ) {
-                name = malloc( 20 );
-                if( gethostname( name, 20 ) != 0 )
-                        return( -1 );
-                config.hostname = name;
-        }
-
-        h = gethostbyname( config.hostname );
-        if( !h ) {
-                logDebug( logModuleMain, "My name not found: %s", config.hostname );
-                MyIpAddress = 0;
-                return( -1 );
-        }
-
-        ptr = (u_long *)(h->h_addr_list[0]);
-        MyIpAddress = *ptr;
-
-
-        return( 0 );
-}
-
-
 typedef struct
 {
     struct nlmsghdr     n;
@@ -129,7 +92,7 @@ int network_getsourceaddress( const uint32_t ip_dest, uint32_t *ip_src )
     }
     len = read( ksock, &req, sizeof( req ));
     close( ksock );
-    if( len < (int) NLMSG_SPACE( sizeof( req.r )) || req.n.nlmsg_len > len || req.n.nlmsg_type == NLMSG_ERROR ) {
+    if( len < (int) NLMSG_SPACE( sizeof( req.r )) || req.n.nlmsg_len > (unsigned) len || req.n.nlmsg_type == NLMSG_ERROR ) {
         return( -1 );
     }
     

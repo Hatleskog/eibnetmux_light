@@ -36,18 +36,13 @@
 
 #include "include/version.h"
 #include "include/types.h"
-#include "include/util.h"
 
 #include "include/eibnetip.h"
 
 /*
  * constants
  */
-#define false                   0
 #define true                    1
-#define MP_SHUTDOWN             "shutdown"
-
-#define SERVER_EIBNET           1
 
 #define BUFSIZE_IPADDR          17
 
@@ -55,28 +50,14 @@
 /*
  * enum constants
  */
-typedef enum _eRunMode {
-    runStartup,
-    runNormal,
-    runShutdown,
-} eRunMode;
-
-typedef enum _eEIBConnection {
-    eibConEIBNetIPTunnel = 1,                   // the only upstream connection type
-} eEIBConnection;
-
 typedef struct {
-    char            *system_name;
-    char            *hostname;
     uint32_t        ip;
-    uint8_t         eibConnectionType:4;
     uint8_t         tunnelmode;                 // monitor or not
     char            *eibConnectionParam;
     uint32_t        eibServerIP;
     uint16_t        eibServerPort;
     unsigned int    log_level;
     char            *log_dest;
-    uint8_t         servers;
     uint32_t        eib_ip;
     uint16_t        eib_port;
     int             dump;

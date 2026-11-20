@@ -48,7 +48,6 @@ enum {
 typedef enum _eLogMsgId {
     msgInitPth,
     msgInitThread,
-    msgInitNetwork,
     msgStartup,
     msgStartupEIBnetServer,
     msgStartupEIBClient,
@@ -57,7 +56,7 @@ typedef enum _eLogMsgId {
     msgShutdownSignal,
     msgMemory,
     msgEIBnetClientNoAddress,
-    msgEIBnetClientHeartbeat,
+    msgEIBnetTunnelClosed,
     msgEIBnetNoAck,
     msgEIBnetNoSourceIP,
     msgEIBnetSocket,
@@ -66,10 +65,10 @@ typedef enum _eLogMsgId {
     msgEIBnetNoMCast,
     msgEIBnetBadType,
     msgEIBnetTypeBlocked,
-    msgIpAddress,
     msgFrameSent,
     msgFrameReceived,
     msgTransportConnection,
+    msgEIBnetIdle,
 } eLogMsgId;
 
 
@@ -77,7 +76,6 @@ typedef enum _eLogMsgId {
  * logger references
  */
 extern void         *logModuleMain;
-extern void         *logModuleConfig;
 extern void         *logModuleEIBnetClient;
 extern void         *logModuleEIBnetServer;
 
@@ -90,7 +88,6 @@ extern void         logSetLevel( unsigned int level );
 extern char         *logSetDest( char *destination );
 extern unsigned int logGetLevel( void );
 extern void         log_message( void *l, unsigned int level, int msgid, ... );
-extern const char   *logGetName( void *l );
 
 
 /*

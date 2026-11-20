@@ -33,7 +33,6 @@
 #include <string.h>
 #include <unistd.h>
 #include <time.h>
-#include <signal.h>
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <arpa/inet.h>
@@ -141,37 +140,25 @@ static void setupReceiver( void )
  * send ConnectionState request to remote EIBnet/IP server
  * correct answer implies successfull heartbeat
  */
-static void clientHeartbeat( void )
+static int clientHeartbeat( void )
 {
-    EIBNETIP_CONNECTSTATE_REQUEST           *request;             // connect request
+    EIBNETIP_CONNECTSTATE_REQUEST           request;
+    int                                     rc;
 
-    if( clientcon[0].channelid == 0 ) {
-        // no connection to remote server
-        // probably was disconnected while we slept and waited for next hearbeat interval
-        return;
-    }
-    
     logDebug( THIS_MODULE, "Heartbeat" );
 
-    request = allocMemory( THIS_MODULE, sizeof( EIBNETIP_CONNECTSTATE_REQUEST ), "Heartbeat req" );
-    
-    // prepare control & data hpai endpoints
-    request->endpoint.structlength = sizeof( EIBNETIP_HPAI );        // struct_length
-    request->endpoint.hostprotocol = IPV4_UDP;
-    request->endpoint.ip           = clientcon[0].ipSource;
-    request->endpoint.port         = htons( udp_port_control );
+    request.endpoint.structlength = sizeof( EIBNETIP_HPAI );
+    request.endpoint.hostprotocol = IPV4_UDP;
+    request.endpoint.ip           = clientcon[0].ipSource;
+    request.endpoint.port         = htons( udp_port_control );
+    request.channelid             = clientcon[0].channelid;
+    request.reserved              = 0;
 
-    // prepare connection request data
-    request->channelid             = clientcon[0].channelid;
-    request->reserved              = 0;
-    
-    // send request
-    pth_mutex_acquire( &mtxClientInUse, FALSE, NULL );
-    clientcon[0].statsPacketsSent++;
-    eibNetIpSendControl( EIBNETIP_CLIENT, &clientcon[0], &clientcon[0].hpai, CONNECTIONSTATE_REQUEST, (uint8_t *)request, sizeof( EIBNETIP_CONNECTSTATE_REQUEST ));
+    // -1: no CONNECTIONSTATE_RESPONSE after 3 attempts (1.1.0: used to close the tunnel at once)
+    pth_mutex_acquire( &mtxClientInUse );
+    rc = eibNetIpSendControl( EIBNETIP_CLIENT, &clientcon[0], &clientcon[0].hpai, CONNECTIONSTATE_REQUEST, (uint8_t *)&request, sizeof( request ));
     pth_mutex_release( &mtxClientInUse );
-
-    free( request );
+    return( rc );
 }
 
 /*
@@ -226,8 +213,7 @@ static int clientConnect( uint8_t type )
     config.tunnelmode = type;
     
     // send request
-    pth_mutex_acquire( &mtxClientInUse, FALSE, NULL );
-    clientcon[0].statsPacketsSent++;
+    pth_mutex_acquire( &mtxClientInUse );
     r = eibNetIpSendControl( EIBNETIP_CLIENT, &clientcon[0], &clientcon[0].hpai, CONNECT_REQUEST, (uint8_t *)request, sizeof( EIBNETIP_CONNECT_REQUEST ));
     pth_mutex_release( &mtxClientInUse );
     
@@ -255,13 +241,14 @@ static void clientDisconnect( char *reason )
     EIBNETIP_HEADER                 *request;             // disconnect request
     EIBNETIP_DISCONNECT_REQUEST     *disconn;
     uint16_t                        length;
+    char                            ip_text[BUFSIZE_IPADDR];
     
     if( clientcon[0].channelid == 0 ) {
         logDebug( THIS_MODULE, "Disconnecting from unestablished connection" );
         return;
     }
     
-    logDebug( THIS_MODULE, "clientDisconnect( %s )", reason );
+    logNotice( THIS_MODULE, msgEIBnetTunnelClosed, ip_addr( clientcon[0].hpai.ip, ip_text ), reason );     // 1.1.0
     
     // in loopback mode, don't disconnect as server has been downed already
     if( clientcon[0].loopback != loopbackOn ) {
@@ -277,10 +264,7 @@ static void clientDisconnect( char *reason )
         disconn->control_endpoint.ip           = clientcon[0].ipSource;
         disconn->control_endpoint.port         = htons( udp_port_control );
         
-        // do NOT lock the connection here
-        // mutex may still be locked if we are called in case of an error
-        // just "abort" the connection
-        // eibNetIpSendControl( EIBNETIP_CLIENT, &clientcon[0], &clientcon[0].hpai, DISCONNECT_REQUEST, (uint8_t *)request, length );
+        // not waiting for the response: the mutex may still be held if we are called in case of an error
         eibNetIpSendControl( EIBNETIP_CLIENT, NULL, &clientcon[0].hpai, DISCONNECT_REQUEST, (uint8_t *)request, length );
         
         free( request );
@@ -302,7 +286,7 @@ static void clientShutdown( void )
     callbacks[shutdownEIBnetClient].flag = 0;
 
     // kill threads so we don't initiate any new actions
-    if( tid_fwdclient != 0 ) pth_abort( tid_fwdclient );    // !!! maybe should use pth_cancel and set cancellation points in forwarder
+    if( tid_fwdclient != 0 ) pth_abort( tid_fwdclient );
     if( tid_heartbeat != 0 ) pth_abort( tid_heartbeat );
     if( tid_recvdata != 0 ) pth_abort( tid_recvdata );
 
@@ -333,26 +317,6 @@ void EIBnetClientSwitchConnectionType( uint8_t type )
 }
 
 
-/*!
- * \brief get client connection index by channel id
- * 
- * \param   channelid               channel id to search
- * 
- * \return                          index in client connection table of connection with channel id
- */
-int EIBnetClientGetConnectionById( uint8_t channelid )
-{
-    uint8_t     connid;
-    
-    for( connid = 0; connid < EIBNETIP_MAXCLIENTS; connid++ ) {
-        if( clientcon[connid].channelid == channelid ) {
-            break;
-        }
-    }
-    return( connid );
-}
-
-
 /*
  * EIBnetTunnelForward thread
  * 
@@ -364,7 +328,6 @@ void *EIBnetTunnelForward( void *arg )
 {
     EIBNETIP_QUEUE                          *pQueue;
     pth_event_t                             ev_wakeup;
-    sigset_t                                signal_set;
     clientmask_t                            pending;
     uint8_t                                 loop;
     time_t                                  secs;
@@ -375,19 +338,12 @@ void *EIBnetTunnelForward( void *arg )
 
     logDebug( THIS_MODULE, "EIBnetTunnelForward" );
 
-    /* block signals */
-    pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGINT );
-    sigaddset( &signal_set, SIGPIPE );
-    pth_sigmask( SIG_SETMASK, &signal_set, NULL );
-    
     gettimeofday( &now, NULL );
     secs = now.tv_sec +1;
     resend.tv_sec = 0;
     resend.tv_usec = 0;
     while( true ) {
         // wait for request to be put on queue
-        // secs = time( NULL ) +1;
         // (not if an acknowledgement arrived while we were walking the queue - see below)
         if( rewalk == FALSE ) {
             logDebug( THIS_MODULE, "secs=%ld, resend=%ld", (long) secs, (long) resend.tv_sec );
@@ -455,7 +411,6 @@ void *EIBnetTunnelForward( void *arg )
                     // if there is no active connection in this slot or it loops back to our server, mark as sent
                     if( clientcon[loop].channelid == 0 || clientcon[loop].loopback == loopbackOn ) {
                         pQueue->pending_client &= ~((clientmask_t)1 << loop);
-                        // logDebug( THIS_MODULE, "Do not send to connection %d", clientcon[loop].connectionid );
                     } else if( pending & 0x01 ) {
                         // send request
                         // mark for resend after 5 seconds if not acknowledged
@@ -533,149 +488,50 @@ void *EIBnetTunnelForward( void *arg )
 
 
 /*
- * EIBnetClientReceiverData thread
- * 
- * listen on data connection UDP port and handle incoming requests
+ * EIBnetClientReceiver thread (one for the control and one for the data socket; arg: the socket)
+ *
+ * only packets from the KNX IP interface are handled (1.1.0: any LAN host could inject frames
+ * into the tunnel ports or close the tunnel)
  */
-void *EIBnetClientReceiverData( void *arg )
+static void *EIBnetClientReceiver( void *arg )
 {
-    sigset_t                signal_set;
+    int                     sock = *(int *)arg;
     struct sockaddr_in      server;
-    int                     addrlen;
+    socklen_t               addrlen;
     ssize_t                 bytes_read;
-    int                     len;
     unsigned char           *buf = NULL;
     char                    *dump;
     char                    ip_text[BUFSIZE_IPADDR];
-    
-    logDebug( THIS_MODULE, "EIBnetClientReceiverData" );
-
-    /* block signals */
-    pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGINT );
-    sigaddset( &signal_set, SIGPIPE );
-    pth_sigmask( SIG_SETMASK, &signal_set, NULL );
-    
-    addrlen = sizeof( server );
 
     while( true ) {
-        // the request buffer - will be freed by eibServerForward
+        // the request buffer - may be kept by the protocol handler (queued for the forwarder)
         if( buf == NULL ) {
-            buf = allocMemory( THIS_MODULE, EIBNETIP_FRAME_SIZE, "Request Data" );                     // too big ??? !!!
+            buf = allocMemory( THIS_MODULE, EIBNETIP_FRAME_SIZE, "Request" );
         }
+        addrlen = sizeof( server );
         bzero( (void *)&server, sizeof( server ));
-
-        while( true ) {
-            pth_yield( NULL );
-            bytes_read = pth_recvfrom( sock_eibclient_data, (void*)buf, EIBNETIP_FRAME_SIZE, 0, (struct sockaddr*)&server, (socklen_t *)&addrlen );
-            if( bytes_read == -1 ) {
-                // error condition on socket
-                logDebug( THIS_MODULE, "Error reading data from gateway - ignoring: %d - %s", errno, strerror( errno ));
-                break;
+        bytes_read = pth_recvfrom( sock, (void*)buf, EIBNETIP_FRAME_SIZE, 0, (struct sockaddr*)&server, &addrlen );
+        if( bytes_read <= 0 ) {
+            if( bytes_read < 0 ) {
+                logDebug( THIS_MODULE, "Error reading from gateway - ignoring: %d - %s", errno, strerror( errno ));
             }
-            logDebug( THIS_MODULE, "Got %d bytes on data connection", (int) bytes_read );
-            if( bytes_read >= EIBNETIP_FRAME_SIZE ) {
-                logDebug( THIS_MODULE, "Maximum frame size matched or exceeded (%d bytes)", (int) bytes_read );
-            }
-            if( bytes_read > 0 ) {
-                break;
-            }
-        }
-        if( bytes_read == -1 ) {
-            // error condition on socket
             continue;
         }
-        len = (int)bytes_read;
-        
-        dump = hexdump( EIBNETIP_CLIENT, buf, len );
-        logTraceClient( EIBNETIP_CLIENT, msgFrameReceived, ip_addr( server.sin_addr.s_addr, ip_text ), ntohs( server.sin_port ), dump );
-        free( dump );
-        
-        clientcon[0].statsPacketsReceived++;
-        if( len >= 0 ) {
-            if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len ) > 0 ) {
-                // request has not finished completely
-                // allocate new buffer
-                // old one will/must be freed by other code (e.g. eibTunnelForward)
-                buf = NULL;
-            }
-        }
-    }
-    
-    return( NULL );     // will never get here, but required to make compiler happy
-}
-
-/*
- * EIBnetClientReceiverControl thread
- * 
- * listen on control connection UDP port and handle incoming requests
- */
-void *EIBnetClientReceiverControl( void *arg )
-{
-    sigset_t                signal_set;
-    struct sockaddr_in      server;
-    int                     addrlen;
-    ssize_t                 bytes_read;
-    int                     len;
-    unsigned char           *buf = NULL;
-    char                    *dump;
-    char                    ip_text[BUFSIZE_IPADDR];
-    
-    logDebug( THIS_MODULE, "EIBnetClientReceiverControl" );
-
-    /* block signals */
-    pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGINT );
-    sigaddset( &signal_set, SIGPIPE );
-    pth_sigmask( SIG_SETMASK, &signal_set, NULL );
-    
-    addrlen = sizeof( server );
-
-    while( true ) {
-        // the request buffer - will be freed by eibServerForward
-        if( buf == NULL ) {
-            buf = allocMemory( THIS_MODULE, EIBNETIP_FRAME_SIZE, "Request Control" );                     // too big ??? !!!
-        }
-        bzero( (void *)&server, sizeof( server ));
-
-        while( true ) {
-            pth_yield( NULL );
-            bytes_read = pth_recvfrom( sock_eibclient_control, (void*)buf, EIBNETIP_FRAME_SIZE, 0, (struct sockaddr*)&server, (socklen_t *)&addrlen );
-            if( bytes_read == -1 ) {
-                // error condition on socket
-                logDebug( THIS_MODULE, "Error reading control data from gateway - ignoring: %d - %s", errno, strerror( errno ));
-                break;
-            }
-            logDebug( THIS_MODULE, "Got %d bytes on control connection", (int) bytes_read );
-            if( bytes_read >= EIBNETIP_FRAME_SIZE ) {
-                logDebug( THIS_MODULE, "Maximum frame size matched or exceeded (%d bytes)", (int) bytes_read );
-            }
-            if( bytes_read > 0 ) {
-                break;
-            }
-        }
-        if( bytes_read == -1 ) {
-            // error condition on socket
+        if( server.sin_addr.s_addr != clientcon[0].hpai.ip ) {
+            logDebug( THIS_MODULE, "Packet from %s:%d is not from the KNX IP interface - discarded", ip_addr( server.sin_addr.s_addr, ip_text ), ntohs( server.sin_port ));
             continue;
         }
-        len = (int)bytes_read;
-        
-        dump = hexdump( EIBNETIP_CLIENT, buf, len );
-        logTraceClient( EIBNETIP_CLIENT, msgFrameReceived, ip_addr( server.sin_addr.s_addr, ip_text ), ntohs( server.sin_port ), dump );
-        free( dump );
-        
-        clientcon[0].statsPacketsReceived++;
-        if( len >= 0 ) {
-            if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len ) > 0 ) {
-                // request has not finished completely
-                // allocate new buffer
-                // old one will/must be freed by other code (e.g. eibTunnelForward)
-                buf = NULL;
-            }
+        if( logGetLevel() & zlogLevelTrace ) {
+            dump = hexdump( EIBNETIP_CLIENT, buf, (int)bytes_read );
+            logTraceClient( EIBNETIP_CLIENT, msgFrameReceived, ip_addr( server.sin_addr.s_addr, ip_text ), ntohs( server.sin_port ), dump );
+            free( dump );
+        }
+        if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, (int)bytes_read ) > 0 ) {
+            buf = NULL;         // buffer kept (e.g. queued for the forwarder), allocate a new one
         }
     }
-    
-    return( NULL );     // will never get here, but required to make PPC compiler happy
+
+    return( NULL );
 }
 
 
@@ -692,8 +548,6 @@ void *EIBnetClientReceiverControl( void *arg )
 void *EIBnetClient( void *arg )
 {
     pth_attr_t              thread_attr;
-    pth_time_t              nap_time;
-    sigset_t                signal_set;
     struct sockaddr_in      addr_control, addr_data;
     long                    retry_wait;
     int                     retry;
@@ -701,12 +555,6 @@ void *EIBnetClient( void *arg )
 
     logInfo( THIS_MODULE, msgStartupEIBClient );
 
-    /* block signals */
-    pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGINT );
-    sigaddset( &signal_set, SIGPIPE );
-    pth_sigmask( SIG_SETMASK, &signal_set, NULL );
-    
     // initialise client connection data
     clientInitConnectionData();
     
@@ -731,19 +579,18 @@ void *EIBnetClient( void *arg )
      * setup thread attributes
      */
     thread_attr = pth_attr_new();
-    pth_attr_set( thread_attr, PTH_ATTR_JOINABLE, FALSE );
     pth_mutex_init( &mtxClientInUse );
     
     /*
      * start receiver and forwarder threads
      */
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetClientReceiverControl" );
-    if( (tid_recvcontrol = pth_spawn( thread_attr, EIBnetClientReceiverControl, NULL )) == NULL ) {
+    if( (tid_recvcontrol = pth_spawn( thread_attr, EIBnetClientReceiver, &sock_eibclient_control )) == NULL ) {
         logFatal( THIS_MODULE, msgInitThread, "EIBnetClientReceiverControl" );
         Shutdown();
     }
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetClientReceiverData" );
-    if( (tid_recvdata = pth_spawn( thread_attr, EIBnetClientReceiverData, NULL )) == NULL ) {
+    if( (tid_recvdata = pth_spawn( thread_attr, EIBnetClientReceiver, &sock_eibclient_data )) == NULL ) {
         logFatal( THIS_MODULE, msgInitThread, "EIBnetClientReceiverData" );
         Shutdown();
     }
@@ -774,28 +621,24 @@ void *EIBnetClient( void *arg )
              * we retry every 10 seconds for 6 times
              * after 18 unsuccessfull tries (150 seconds) lengthen our interval to 1 minute
              */
-            nap_time = pth_time( retry_wait, 0 );       // $$$ check this, shouldn't retry_time be added to time()
-            pth_nap( nap_time );
+            pth_nap( pth_time( retry_wait, 0 ));        // pth_nap takes an interval
             if( ++retry > 5 ) retry_wait = 60;
         }
         
         /*
-         * heartbeat
+         * heartbeat every 60 s (1.1.0):
+         * - no CONNECTIONSTATE_RESPONSE after 3 attempts (3 x 5 s): close the tunnel at once (at most ~75 s
+         *   after the interface stopped answering; before: ~3.4 min)
+         * - the tunnel is checked every second, so after a DISCONNECT_REQUEST from the interface, an error
+         *   status in a heartbeat response or a forwarder give-up the reconnect starts within ~1 s
          */
         while( clientcon[0].channelid != 0 ) {
-            /*
-             * wait until next heartbeat needs to be sent
-             * in the meantime we should receive the acknowledgement (by EIBnetClientReceiverControl)
-             * if not, consider connection broken and close it
-             * this thread will then automatically try to re-establish it
-             */
-            pth_nap( pth_time( HEARTBEAT_INTERVAL, 0 ));
-            if( ++clientcon[0].counter > 2 ) {
-                logCritical( THIS_MODULE, msgEIBnetClientHeartbeat );
-                clientDisconnect( "missed heartbeat" );
-                break;
+            for( result = 0; result < HEARTBEAT_INTERVAL && clientcon[0].channelid != 0; result++ ) {
+                pth_nap( pth_time( 1, 0 ));
             }
-            clientHeartbeat();
+            if( clientcon[0].channelid != 0 && clientHeartbeat() != 0 && clientcon[0].channelid != 0 ) {
+                clientDisconnect( "no heartbeat response" );
+            }
         }
         pth_yield( NULL );
     }
