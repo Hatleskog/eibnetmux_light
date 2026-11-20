@@ -37,10 +37,6 @@
 
 #include <sys/types.h>
 
-#ifdef WITH_AUTHENTICATION
-#include <polarssl/dhm.h>
-#endif
-
 #include "include/types.h"
 #include "include/util.h"
 
@@ -83,78 +79,6 @@ typedef enum _eLogType {
     logTypeRing,
 } eLogType;
 
-typedef enum _eSecAddrType {
-    // keep these in "ascending" order, from less to more access
-    secAddrTypeDeny,
-    secAddrTypeRead,
-    secAddrTypeWrite,
-    secAddrTypeAllow,
-    secAddrTypeAdmin,       // 2.0.12, [clients] only: allow plus the management commands
-} eSecAddrType;
-
-typedef enum _eAuthFunctions {
-    authNone = 0,
-    authRead = 1,
-    authWrite = 2,
-    authMonitor = 4,
-    authMgmtClient = 8,
-    authMgmtStatus = 16,
-    authMgmtLog = 32,
-    authMgmtBlock = 64,
-    authMgmtConnection = 128,
-    authPassthrough = 256,
-} eAuthFunctions;
-
-
-/*
- * basic types
- */
-typedef int         auth_t;
-
-
-/*
- * declare structures
- */
-typedef struct _sAuthorisation {
-    int             level;
-    auth_t          function_mask;
-    struct _sAuthorisation  *next;
-} sAuthorisation;
-
-typedef struct _sSecurityAddr {
-    eSecAddrType    type;
-    uint32_t        address;            // only works for IPv4
-    uint32_t        mask;               // only works for IPv4
-    uint32_t        rule;
-    struct _sSecurityAddr   *next;
-} sSecurityAddr;
-
-typedef struct _sSecurityUser {
-    char            *name;
-    unsigned char   hash[32];
-    int             auth_level;
-    auth_t          authorisation;
-    struct _sSecurityUser   *next;
-} sSecurityUser;
-
-typedef struct _sSecurityConfig {
-    sSecurityAddr   *secEIBnetip;
-    sSecurityAddr   *secClients;
-    sSecurityAddr   *secEIBD;
-    eSecAddrType    maxAuthEIBnet;
-    eSecAddrType    maxAuthEIBD;
-    eSecAddrType    defaultAuthEIBnet;
-    eSecAddrType    defaultAuthClient;
-    eSecAddrType    defaultAuthEIBD;
-    sSecurityUser   *secUsers;
-    sAuthorisation  *secAuthorisations;
-    auth_t          auth_anonymous;    
-    auth_t          eibd_anonymous;    
-#ifdef WITH_AUTHENTICATION
-    dhm_context     *dhm;
-#endif
-} sSecurityConfig;
-
 typedef struct {
     char            *system_name;
     char            *hostname;
@@ -176,22 +100,6 @@ typedef struct {
     char            *pidfile;
     uid_t           user;
     gid_t           group;
-    char            *security_file;
-    sSecurityAddr   *secEIBnetip;
-    sSecurityAddr   *secClients;
-    sSecurityAddr   *secEIBD;
-    eSecAddrType    maxAuthEIBnet;
-    eSecAddrType    maxAuthEIBD;
-    eSecAddrType    defaultAuthEIBnet;
-    eSecAddrType    defaultAuthClient;
-    eSecAddrType    defaultAuthEIBD;
-    sSecurityUser   *secUsers;
-    sAuthorisation  *secAuthorisations;
-    auth_t          auth_anonymous;
-    auth_t          eibd_anonymous;
-#ifdef WITH_AUTHENTICATION
-    dhm_context     *dhm;
-#endif
     int             dump;
 } sConfig;
 

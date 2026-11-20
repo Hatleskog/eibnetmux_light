@@ -22,7 +22,7 @@ noinst_HEADERS = include/declarations.h include/eibnetip_private.h eibnetmux.h \
 MAINTAINERCLEANFILES    = Makefile.in aclocal.m4 configure config.h.in
 
 # man pages
-man_MANS = man/eibnetmux.1 man/eibnetmux_security.5
+man_MANS = man/eibnetmux.1
 
 # we want these in the dist tarball
 EXTRA_DIST = $(man_MANS)

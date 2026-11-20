@@ -55,14 +55,14 @@
 #define CHECK_DUPLICATE     0xFF        // internal result of checkConnection(): repeated request
 
 // handlers for various eibnet/ip layers
-static void     handleCore( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType );
-static void     handleDeviceManagement( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType );
-static int      handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType );
+static void     handleCore( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
+static void     handleDeviceManagement( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
+static int      handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
 
 // handlers for eibnet/ip core
 static void     handleSearchRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
 static void     handleDescriptionRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
-static void     handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType );
+static void     handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
 static void     handleConnectResponse( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
 static void     handleConnectionstateRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
 static void     handleConnectionstateResponse( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
@@ -88,7 +88,7 @@ static void     mgmtServerAck( void *system, uint8_t connid, EIBNETIP_COMMON_CON
  * handles client & server side
  * e.g. SEARCH_REQUESTS, DESCRIPTION_REQUESTS, TUNNELLING_REQUESTS, ...
  **/
-int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType )
+int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
     // CEMI_L_DATA_MESSAGE     cemi;        // used for routing
     // EIBFRAME                eib;         //  "          "
@@ -124,13 +124,13 @@ int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen
     not_done = 0;
     switch( head->servicetype >> 8 ) {
         case EIBNETIP_CORE:
-            handleCore( system, rcvdata, head->totalsize, secType );
+            handleCore( system, rcvdata, head->totalsize );
             break;
         case EIBNETIP_DEVMGMT:
-            handleDeviceManagement( system, rcvdata, head->totalsize, secType );
+            handleDeviceManagement( system, rcvdata, head->totalsize );
             break;
         case EIBNETIP_TUNNELING:
-            not_done = handleTunneling( system, rcvdata, head->totalsize, secType );
+            not_done = handleTunneling( system, rcvdata, head->totalsize );
             break;                  
 
         // -- not implemented --
@@ -158,7 +158,7 @@ int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen
 /**
  * handles core service type
  **/
-static void handleCore( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType )
+static void handleCore( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
     EIBNETIP_HEADER *head;
 
@@ -174,7 +174,7 @@ static void handleCore( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSe
             handleDescriptionRequest( system, &rcvdata[head->headersize], head->totalsize - head->headersize );
             break;
         case CONNECT_REQUEST:
-            handleConnectRequest( system, &rcvdata[head->headersize], head->totalsize - head->headersize, secType );
+            handleConnectRequest( system, &rcvdata[head->headersize], head->totalsize - head->headersize );
             break;
         case CONNECT_RESPONSE:
             handleConnectResponse( system, &rcvdata[head->headersize], head->totalsize - head->headersize );
@@ -200,14 +200,13 @@ static void handleCore( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSe
 /**
  * handle Device Management Service Type
  **/
-static void handleDeviceManagement( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType )
+static void handleDeviceManagement( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
     EIBNETIP_COMMON_CONNECTION_HEADER ret_head;
     EIBNETIP_COMMON_CONNECTION_HEADER *conn_head;
     EIBNETIP_HEADER                   *req_head;
     EIBNETIP_CONNECTION               *conn;
     uint8_t                           connid;
-    char                              ip_text[BUFSIZE_IPADDR];
 
     req_head = (EIBNETIP_HEADER *) rcvdata;
     conn_head = (EIBNETIP_COMMON_CONNECTION_HEADER *) &rcvdata[sizeof( EIBNETIP_HEADER )];
@@ -228,11 +227,6 @@ static void handleDeviceManagement( void *system, uint8_t *rcvdata, uint16_t rcv
 
     // server side (ETS/Calimero device management connection): own handling, see mgmtServerRequest()
     if( system == EIBNETIP_SERVER ) {
-        if( secType != secAddrTypeAllow ) {
-            // 2.0.12: device management needs 'allow' (rights can drop while connected, e.g. maxauth set at runtime)
-            logVerbose( system, msgSecurityDevMgmt, ip_addr( eibnetSrcIp, ip_text ), securityTypeName( secType ));
-            return;
-        }
         if( conn->channelid != 0 && !fromChannelOwner( system, conn, "Device management frame" )) {
             return;             // not from the client that owns this channel: discard (2.0.8)
         }
@@ -285,7 +279,7 @@ static void handleDeviceManagement( void *system, uint8_t *rcvdata, uint16_t rcv
 /**
  * handles tunneling service type
  **/
-static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType )
+static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
     EIBNETIP_COMMON_CONNECTION_HEADER       ret_head;
     EIBNETIP_COMMON_CONNECTION_HEADER       *conn_head;
@@ -351,37 +345,6 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen,
                 }
             }
             
-            // check if client is authorised for this request
-            // - rcvdata is the full eibnet/ip frame (header, connection header, cemiframe)
-            // - logical/physical is determined by cemi(ntwrk)
-            // - read/write is determined by cemi(apci)
-            if( ret_head.status == E_NO_ERROR ) {
-                switch( secType ) {
-                	case secAddrTypeAllow:
-                	case secAddrTypeAdmin:          // [clients] only, never here
-                	    // all requests allowed
-                		break;
-                    case secAddrTypeDeny:
-                        // doesn't get here - just make compiler happy
-                        // full denial is already handled by eibnet/ip server thread
-                        ret_head.status = E_NOT_AUTHORIZED;
-                        break;
-                	case secAddrTypeRead:
-                        if( (cemiframe->ntwrk & EIB_DAF_GROUP) == 0 || (cemiframe->apci & 0x0080) ) {
-                            // not allowed to send any requests to physical devices
-                            // not allowed to send write requests to logical groups
-                            ret_head.status = E_NOT_AUTHORIZED;
-                        }
-                		break;
-                	case secAddrTypeWrite:
-                	    if( (cemiframe->ntwrk & EIB_DAF_GROUP) == 0 ) {
-                	        // not allowed to send requests to physical devices
-                	        ret_head.status = E_NOT_AUTHORIZED;
-                	    }
-                		break;
-                }
-            }
-            
             // return ack
             ret_head.structlength    = sizeof( EIBNETIP_COMMON_CONNECTION_HEADER );
             ret_head.channelid       = conn_head->channelid;
@@ -389,10 +352,6 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen,
             eibNetIpSendData( system, NULL, &conn->hpai, TUNNELLING_ACK, (uint8_t *) &ret_head, sizeof( EIBNETIP_COMMON_CONNECTION_HEADER ));
 
             if( ret_head.status != E_NO_ERROR ) {
-            	if( ret_head.status == E_NOT_AUTHORIZED ) {
-            		// request not authorized
-            		return( -2 );
-            	}
                 // don't forward if there was an error
                 // abort connection after ACK
                 return( -1 );
@@ -852,7 +811,7 @@ static void handleDescriptionRequest( void *system, uint8_t *rcvdata, uint16_t r
  * handles Connect Requests from client
  * and establishes connection
  **/
-static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType )
+static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvdatalen )
 {
     EIBNETIP_HPAI               *hpai_control;
     EIBNETIP_HPAI               *hpai_data;
@@ -936,12 +895,6 @@ static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvda
                 response->crd.protocolindependentdata = 0;
                 response->crd.protocoldependentdata   = 0;
                 error = E_NO_ERROR;
-                if( secType != secAddrTypeAllow ) {
-                    // 2.0.12: device management (ETS-style access to the interface itself) needs 'allow';
-                    // E_CONNECTION_TYPE: this connection type is not available to this client
-                    logVerbose( system, msgSecurityDevMgmt, ip_addr( eibnetSrcIp, ip_text ), securityTypeName( secType ));
-                    error = E_CONNECTION_TYPE;
-                }
                 break;
             case TUNNEL_CONNECTION:
                 if( cri->structlength == 0x04 ) {

@@ -329,9 +329,7 @@ int pth_init( void )
     sigemptyset( &managed_signals );
     sigaddset( &managed_signals, SIGINT );
     sigaddset( &managed_signals, SIGTERM );
-    sigaddset( &managed_signals, SIGUSR1 );
     sigaddset( &managed_signals, SIGUSR2 );
-    sigaddset( &managed_signals, SIGHUP );      /* 2.0.12: reload, like SIGUSR1 */
     wake_sig = SIGRTMIN;
     memset( &sa, 0, sizeof( sa ));
     sa.sa_handler = wake_handler;       /* no SA_RESTART: interrupts ppoll() */
@@ -858,7 +856,7 @@ int pth_cond_notify( pth_cond_t *c, int broadcast )
 
 /*
  * signals
- * SIGINT, SIGTERM, SIGUSR1, SIGUSR2 stay blocked in every thread and are
+ * SIGINT, SIGTERM, SIGUSR2 stay blocked in every thread and are
  * received synchronously by the main thread in pth_sigwait()
  */
 int pth_sigmask( int how, const sigset_t *set, sigset_t *oset )

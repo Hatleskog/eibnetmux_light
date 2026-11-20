@@ -89,17 +89,6 @@ int main(int argc, char **argv )
     int             signal_id;
     int             loop;
     int             errcode;
-    sSecurityConfig *secConf_new;
-    sSecurityConfig *secConf_old;
-    sSecurityAddr   *p_secAddr;
-#ifdef WITH_AUTHENTICATION
-    sSecurityUser   *p_secUser;
-    sAuthorisation  *p_auth;
-    polarssl_len_t  c;
-    unsigned int    v;
-    char            buf[512];
-#endif
-    char            ip_text[BUFSIZE_IPADDR];
     char            *errmsg;
     
 #ifdef WITH_MEMORY
@@ -143,33 +132,6 @@ int main(int argc, char **argv )
     }
     tid_main = pth_self();
 
-    /*
-     * read security setup
-     */
-    if( config.security_file != NULL ) {
-        if( (secConf_new = configReadSecurity()) == NULL ) {
-            logFatal( THIS_MODULE, msgConfigSecurityError );
-            exit( -1 );
-        } else {
-            config.secEIBnetip = secConf_new->secEIBnetip;
-            config.secEIBD = secConf_new->secEIBD;
-            config.secClients = secConf_new->secClients;
-            config.maxAuthEIBnet = secConf_new->maxAuthEIBnet;
-            config.maxAuthEIBD = secConf_new->maxAuthEIBD;
-            config.defaultAuthEIBnet = secConf_new->defaultAuthEIBnet;
-            config.defaultAuthEIBD = secConf_new->defaultAuthEIBD;
-            config.defaultAuthClient = secConf_new->defaultAuthClient;
-            config.secUsers = secConf_new->secUsers;
-            config.secAuthorisations = secConf_new->secAuthorisations;
-            config.auth_anonymous = secConf_new->auth_anonymous;
-            config.eibd_anonymous = secConf_new->eibd_anonymous;
-#ifdef WITH_AUTHENTICATION
-            config.dhm = secConf_new->dhm;
-#endif
-            free( secConf_new );
-        }
-    }
-    
     if( config.dump == TRUE ) {
         printf( "eibnetmux config dump\n" );
         printf( "  target eibnet/ip server: %s\n", (config.eibConnectionParam != NULL) ? config.eibConnectionParam : "none - running in testmode" );
@@ -191,68 +153,6 @@ int main(int argc, char **argv )
         printf( "    user id:  %d\n", config.user );
         printf( "    group id: %d\n", config.group );
         
-        printf( "  security:\n" );
-        printf( "    definitions: %s\n", config.security_file );
-#ifdef WITH_AUTHENTICATION
-        printf( "    users:\n" );
-        for( p_secUser = config.secUsers; p_secUser != NULL; p_secUser = p_secUser->next ) {
-            printf( "      %s: %d, %d (", p_secUser->name, p_secUser->auth_level, p_secUser->authorisation );
-            printf( (p_secUser->authorisation & authRead) ? "R" : " " );
-            printf( (p_secUser->authorisation & authWrite) ? "W" : " " );
-            printf( (p_secUser->authorisation & authMonitor) ? "M" : " " );
-            printf( " " );
-            printf( (p_secUser->authorisation & authMgmtClient) ? "C" : " " );
-            printf( (p_secUser->authorisation & authMgmtLog) ? "L" : " " );
-            printf( (p_secUser->authorisation & authMgmtStatus) ? "S" : " " );
-            printf( ") " );
-            for( c = 0; c < 32; c++ ) {
-                v = p_secUser->hash[c];
-                printf( "%02x", v );
-            }
-            printf( "\n" );
-        }
-        printf( "    authorisation levels:\n" );
-        for( p_auth = config.secAuthorisations; p_auth != NULL; p_auth = p_auth->next ) {
-            printf( "      %3d: ", p_auth->level );
-            printf( (p_auth->function_mask & authRead) ? "R" : " " );
-            printf( (p_auth->function_mask & authWrite) ? "W" : " " );
-            printf( (p_auth->function_mask & authMonitor) ? "M" : " " );
-            printf( " " );
-            printf( (p_auth->function_mask & authMgmtClient) ? "C" : " " );
-            printf( (p_auth->function_mask & authMgmtLog) ? "L" : " " );
-            printf( (p_auth->function_mask & authMgmtStatus) ? "S" : " " );
-            printf( (p_auth->function_mask & authMgmtBlock) ? "B" : " " );
-            printf( (p_auth->function_mask & authMgmtConnection) ? "X" : " " );
-            printf( "\n" );
-        }
-#endif
-        printf( "    eibnet/ip clients:\n" );
-        printf( "      default auth: %d\n", config.defaultAuthEIBnet );
-        printf( "      max auth....: %d\n", config.maxAuthEIBnet );
-        for( p_secAddr = config.secEIBnetip; p_secAddr != NULL; p_secAddr = p_secAddr->next ) {
-            printf( "      %d: %d-%s/%s\n", p_secAddr->rule, p_secAddr->type, ip_addr( p_secAddr->address, ip_text ), ip_addr( p_secAddr->mask, NULL ));
-        }
-        printf( "    eibnetmux clients:\n" );
-        for( p_secAddr = config.secClients; p_secAddr != NULL; p_secAddr = p_secAddr->next ) {
-            printf( "      %d: %d-%s/%s\n", p_secAddr->rule, p_secAddr->type, ip_addr( p_secAddr->address, ip_text ), ip_addr( p_secAddr->mask, NULL ));
-        }
-#ifdef WITH_AUTHENTICATION
-        printf( "    dhm parameters:\n" );
-        if( config.dhm == NULL ) {
-            printf( "      not defined\n" );
-        } else {
-            c = 512;
-            mpi_write_string( &(config.dhm->P), 16, buf, &c );
-            printf( "c=%d\n", (int)c );
-            buf[c] = '\0';
-            printf( "      p: %s\n", buf );
-            c = 512;
-            mpi_write_string( &(config.dhm->G), 16, buf, &c );
-            buf[c] = '\0';
-            printf( "c=%d\n", (int)c );
-            printf( "      g: %s\n", buf );
-        }
-#endif
         exit( 0 );
     }
     
@@ -267,9 +167,10 @@ int main(int argc, char **argv )
     sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
-    sigaddset( &signal_set, SIGHUP );       // 2.0.12: SIGHUP reloads the security file (before, it terminated eibnetmux)
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
     signal( SIGPIPE, SIG_IGN );
+    signal( SIGHUP, SIG_IGN );          // nothing to reload (the security file was removed in eibnetmux_light)
+    signal( SIGUSR1, SIG_IGN );
     
     // detach and run as system daemon
     // - must happen before pid file is written as this will create a new process
@@ -370,7 +271,6 @@ int main(int argc, char **argv )
      * this thread is signalled
      * until then, block on pth_sigwait()
      * our priority is raised first, so we get called immediately after signal is posted
-     * we also handle user signals which cause a reload of the security configuration
      */
     thread_attr = pth_attr_of( pth_self());
     pth_attr_set( thread_attr, PTH_ATTR_PRIO, PTH_PRIO_MAX );
@@ -378,11 +278,9 @@ int main(int argc, char **argv )
     sigemptyset( &signal_set );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGTERM );
-    sigaddset( &signal_set, SIGUSR1 );
     sigaddset( &signal_set, SIGUSR2 );
-    sigaddset( &signal_set, SIGHUP );
     pth_sigmask( SIG_UNBLOCK, &signal_set, NULL );
-    logDebug( THIS_MODULE, "Waiting for signals: shutdown (SIGINT, SIGTERM), reload (SIGHUP, SIGUSR1), or dump debug log (SIGUSR2)" );
+    logDebug( THIS_MODULE, "Waiting for signals: shutdown (SIGINT, SIGTERM) or dump debug log (SIGUSR2)" );
 #ifdef WITH_MEMORY
     dynmem = sbrk( 0 );
     logDebug( THIS_MODULE, "dynmem = 0x%0*lx", sizeof( dynmem ) *2, dynmem );
@@ -393,55 +291,7 @@ int main(int argc, char **argv )
         dynmem = sbrk( 0 );
         logDebug( THIS_MODULE, "dynmem = 0x%0*lx", sizeof( dynmem ) *2, dynmem );
 #endif
-        if( signal_id == SIGUSR1 || signal_id == SIGHUP ) {
-            // reload security configuration (SIGHUP since 2.0.12)
-            if( config.security_file == NULL ) {
-                logInfo( THIS_MODULE, msgConfigNoSecurityFile );
-            } else if( (secConf_new = configReadSecurity()) != NULL ) {
-                // first copy old config so we can release it later
-                secConf_old = allocMemory( THIS_MODULE, sizeof( sSecurityConfig ), "Security old" );
-                secConf_old->secEIBnetip = config.secEIBnetip;
-                secConf_old->secEIBD = config.secEIBD;
-                secConf_old->secClients = config.secClients;
-                secConf_old->maxAuthEIBnet = config.maxAuthEIBnet;
-                secConf_old->maxAuthEIBD = config.maxAuthEIBD;
-                secConf_old->defaultAuthEIBnet = config.defaultAuthEIBnet;
-                secConf_old->defaultAuthEIBD = config.defaultAuthEIBD;
-                secConf_old->defaultAuthClient = config.defaultAuthClient;
-                secConf_old->secUsers = config.secUsers;
-                secConf_old->secAuthorisations = config.secAuthorisations;
-                secConf_old->auth_anonymous = config.auth_anonymous;
-                secConf_old->eibd_anonymous = config.eibd_anonymous;
-#ifdef WITH_AUTHENTICATION
-                secConf_old->dhm = config.dhm;
-#endif
-                // install new config
-                config.secEIBnetip = secConf_new->secEIBnetip;
-                config.secEIBD = secConf_new->secEIBD;
-                config.secClients = secConf_new->secClients;
-                config.maxAuthEIBnet = secConf_new->maxAuthEIBnet;
-                config.maxAuthEIBD = secConf_new->maxAuthEIBD;
-                config.defaultAuthEIBnet = secConf_new->defaultAuthEIBnet;
-                config.defaultAuthEIBD = secConf_new->defaultAuthEIBD;
-                config.defaultAuthClient = secConf_new->defaultAuthClient;
-                config.secUsers = secConf_new->secUsers;
-                config.secAuthorisations = secConf_new->secAuthorisations;
-                config.auth_anonymous = secConf_new->auth_anonymous;
-                config.eibd_anonymous = secConf_new->eibd_anonymous;
-#ifdef WITH_AUTHENTICATION
-                config.dhm = secConf_new->dhm;
-#endif
-                free( secConf_new );
-                pth_yield( NULL );
-                // release memory of old config
-                configSecurityReleaseMemory( secConf_old );
-                logInfo( THIS_MODULE, msgConfigSecurity );
-                // 2.0.12: close existing connections that the new rules deny
-                EIBnetServerSecurityReload();
-            } else {
-                logCritical( THIS_MODULE, msgConfigSecurityError );
-            }
-        } else if( signal_id == SIGUSR2 ) {
+        if( signal_id == SIGUSR2 ) {
             mainDumpThreadState();
             logDump( THIS_MODULE );
 #ifdef WITH_MEMORY

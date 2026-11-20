@@ -35,10 +35,6 @@
 // config.c
 extern int      ConfigLoad( int argc, char **argv );
 extern void     configRelease( void );
-extern sSecurityConfig *configReadSecurity( void );
-extern void     configSecurityReleaseMemory( sSecurityConfig *secConf );
-extern eSecAddrType securityCheck( sSecurityAddr *rules, uint32_t ip, int *rule );
-extern const char *securityTypeName( eSecAddrType type );
 extern void     Usage( FILE *fp, char *progname );
 
 // network.c
@@ -67,7 +63,6 @@ extern uint32_t getConnectionId( void *logger );
 
 // server.c
 extern void     *EIBnetServer( void *arg );
-extern void     EIBnetServerSecurityReload( void );
 
 // client.c
 extern void     EIBnetClientSwitchConnectionType( uint8_t type );

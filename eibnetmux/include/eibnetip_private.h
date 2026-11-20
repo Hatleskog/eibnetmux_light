@@ -211,7 +211,7 @@ extern int              eibNetIpSendData( void *system, EIBNETIP_CONNECTION *con
 extern void             eibNetDistribute( void *system, EIBNETIP_QUEUE *pQueue, uint8_t connid );
 
 // eibnetip.c
-extern int              EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen, eSecAddrType secType );
+extern int              EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen );
 
 // queue.c
 extern void             queueInit( void );

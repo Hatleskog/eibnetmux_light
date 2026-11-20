@@ -616,7 +616,7 @@ void *EIBnetClientReceiverData( void *arg )
         clientcon[0].statsPacketsReceived++;
         statsTotalReceived++;
         if( len >= 0 ) {
-            if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len, secAddrTypeAllow ) > 0 ) {
+            if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len ) > 0 ) {
                 // request has not finished completely
                 // allocate new buffer
                 // old one will/must be freed by other code (e.g. eibTunnelForward)
@@ -692,7 +692,7 @@ void *EIBnetClientReceiverControl( void *arg )
         clientcon[0].statsPacketsReceived++;
         statsTotalReceived++;
         if( len >= 0 ) {
-            if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len, secAddrTypeAllow ) > 0 ) {
+            if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len ) > 0 ) {
                 // request has not finished completely
                 // allocate new buffer
                 // old one will/must be freed by other code (e.g. eibTunnelForward)
