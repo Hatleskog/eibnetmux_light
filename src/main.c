@@ -49,6 +49,7 @@ sConfig                  config;
 sShutdownHandlers        callbacks[shutdownEntries];     // register functions called upon shutdown
 pth_t                    tid_main;
 time_t                   startupTime;
+int                      exitStatus = 0;         // 1 after a fatal error (see Shutdown())
 
 
 /*
@@ -169,7 +170,7 @@ int main(int argc, char **argv )
     pth_sigmask( SIG_UNBLOCK, &signal_set, NULL );
     logDebug( THIS_MODULE, "Waiting for signals: shutdown (SIGINT, SIGTERM)" );
     pth_sigwait( &signal_set, &signal_id );
-    logNotice( THIS_MODULE, msgShutdownSignal, (signal_id == SIGTERM) ? "SIGTERM" : (signal_id == SIGINT) ? "SIGINT" : "signal" );
+    logNotice( THIS_MODULE, msgShutdownSignal, (exitStatus != 0) ? "fatal error" : (signal_id == SIGTERM) ? "SIGTERM" : (signal_id == SIGINT) ? "SIGINT" : "signal" );
     
     /*
      * clean up
@@ -184,5 +185,5 @@ int main(int argc, char **argv )
     
     pth_kill();
     logNotice( THIS_MODULE, msgStopped, PROGRAM_NAME, VERSION );
-    return( 0 );
+    return( exitStatus );
 }

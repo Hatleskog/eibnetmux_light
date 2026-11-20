@@ -45,7 +45,7 @@ typedef uint8_t                                 clientmask_t;           // must 
 #define CONFIG_SN3                              0x11
 #define CONFIG_SN4                              0x11
 #define CONFIG_SN5                              0x11
-#define EIBNETIP_FRAME_SIZE                     0x40
+#define EIBNETIP_FRAME_SIZE                     512     // receive buffer; 64 before 1.0.1 (longer frames were dropped)
 #define PROJECT_INSTALLATION_ID                 0
 #define MAX_RESENDS                             3
 
@@ -203,7 +203,6 @@ extern void             initEIBframeCemi( EIBFRAME* ef, CEMI_L_DATA_MESSAGE *cem
 extern void             initCemiframe( CEMI_L_DATA_MESSAGE *cemi, EIBFRAME *ef );
 extern void             eibNetClearConnection( EIBNETIP_CONNECTION *conn, int init );
 extern void             setupSignalling( void *system, uint8_t channelid );
-extern void             releaseSignalling( void *system, uint8_t channelid );
 extern void             eibNetIpSend( void *module, int sock, EIBNETIP_HPAI *receiver, uint16_t service_type, uint8_t *senddata, uint16_t data_size );
 extern int              eibNetIpSendControl( void *system, EIBNETIP_CONNECTION *conn, EIBNETIP_HPAI *receiver, uint16_t service_type, uint8_t *senddata, uint16_t data_size );
 extern int              eibNetIpSendData( void *system, EIBNETIP_CONNECTION *conn, EIBNETIP_HPAI *receiver, uint16_t service_type, uint8_t *senddata, uint16_t data_size );

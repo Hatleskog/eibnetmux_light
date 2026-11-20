@@ -58,6 +58,7 @@ typedef enum _eLogMsgId {
     msgMemory,
     msgEIBnetClientNoAddress,
     msgEIBnetClientHeartbeat,
+    msgEIBnetNoAck,
     msgEIBnetNoSourceIP,
     msgEIBnetSocket,
     msgEIBnetTunnelEstablished,

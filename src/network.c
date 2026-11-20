@@ -124,18 +124,18 @@ int network_getsourceaddress( const uint32_t ip_dest, uint32_t *ip_src )
     attributes->rta_len = RTA_LENGTH( sizeof( ip_dest ));
     memcpy( RTA_DATA( attributes ), &ip_dest, sizeof( ip_dest ));
     if( write( ksock, &req, req.n.nlmsg_len ) < 0 ) {
+        close( ksock );             // 1.0.1: the socket leaked on errors
         return( -1 );
     }
-    if( read( ksock, &req, sizeof( req )) < 0 ) {
-        return( -1 );
-    }
+    len = read( ksock, &req, sizeof( req ));
     close( ksock );
-    if( req.n.nlmsg_type == NLMSG_ERROR ) {
+    if( len < (int) NLMSG_SPACE( sizeof( req.r )) || req.n.nlmsg_len > len || req.n.nlmsg_type == NLMSG_ERROR ) {
         return( -1 );
     }
     
-    // extract routing information
-    len = ( (struct nlmsghdr *) &req)->nlmsg_len;
+    // extract routing information: the attributes after the rtmsg only (1.0.1; before, the whole message length)
+    attributes = RTM_RTA( &req.r );
+    len = RTM_PAYLOAD( &req.n );
     while( RTA_OK( attributes, len )) {
         if( attributes->rta_type == RTA_PREFSRC && RTA_PAYLOAD( attributes ) == sizeof( *ip_src )) {
             // this is the preferred route and the address 'type' matches (well, they have the same size ...)

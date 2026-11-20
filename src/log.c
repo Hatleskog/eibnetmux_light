@@ -88,6 +88,7 @@ static char *messages[] = {
     /* msgMemory            */      "Out of memory: %s",
     /* msgEIBnetClientNoAddress */  "Client cannot determine valid source ip address to communicate with server - connection cannot be established (%d)",
     /* msgEIBnetClientHeartbeat */  "Heartbeat failure - connection closed",
+    /* msgEIBnetNoAck       */      "No acknowledgement on %s (channel %d) - disconnected",
     /* msgEIBnetNoSourceIP  */      "Unable to determine valid source ip address to communicate with peer (%d)",
     /* msgEIBnetSocket      */      "Creating socket failed: %d",
     /* msgEIBnetTunnelEstablished */ "Tunnelling connection established with %s",

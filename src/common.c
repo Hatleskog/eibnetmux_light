@@ -119,31 +119,15 @@ void setupSignalling( void *system, uint8_t channelid )
     EIBNETIP_CONNECTION *contable;
     
     contable = (system == EIBNETIP_CLIENT) ? clientcon : eibcon;
+    if( contable[channelid].mtxResponse != NULL ) {
+        return;         // set up once and kept until exit: no leak per reconnect, no free under a waiting thread (1.0.1)
+    }
     
     contable[channelid].mtxResponse  = allocMemory( system, sizeof( pth_mutex_t ), "Mutex" );
     contable[channelid].condResponse = allocMemory( system, sizeof( pth_cond_t ), "Conditional");
     
     pth_mutex_init( contable[channelid].mtxResponse );
     pth_cond_init( contable[channelid].condResponse );
-}
-
-
-/*
- * releaseSignalling
- * 
- * release memory allocated for signalling
- */
-void releaseSignalling( void *system, uint8_t channelid )
-{
-    EIBNETIP_CONNECTION *contable;
-    
-    contable = (system == EIBNETIP_CLIENT) ? clientcon : eibcon;
-    
-    if( contable[channelid].mtxResponse != NULL ) free( contable[channelid].mtxResponse );
-    if( contable[channelid].condResponse != NULL ) free( contable[channelid].condResponse );
-
-    contable[channelid].mtxResponse = NULL;
-    contable[channelid].condResponse = NULL;
 }
 
 
@@ -293,13 +277,13 @@ void eibNetDistribute( void *system, EIBNETIP_QUEUE *pQueue, uint8_t connid )
     if( system == EIBNETIP_SERVER ) {
         conn = &eibcon[connid];
         if( eibcon[connid].channelid == 0 ) {
-            pQueue->pending_eibnet &= ~(1 << connid);
+            pQueue->pending_eibnet &= ~((connmask_t)1 << connid);
             return;
         }
     } else {
         conn = &clientcon[connid];
         if( clientcon[connid].channelid == 0 ) {
-            pQueue->pending_client &= ~(1 << connid);
+            pQueue->pending_client &= ~((clientmask_t)1 << connid);
             return;
         }
     }

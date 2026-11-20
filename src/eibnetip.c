@@ -79,6 +79,49 @@ static void     mgmtServerRequest( void *system, uint8_t connid, uint8_t *rcvdat
 static void     mgmtServerAck( void *system, uint8_t connid, EIBNETIP_COMMON_CONNECTION_HEADER *conn_head );
 
 
+/*
+ * minimum total length (header included) of each service type handled below (1.0.1)
+ */
+static uint16_t minimumLength( uint16_t servicetype )
+{
+    switch( servicetype ) {
+        case SEARCH_REQUEST:                                    // HPAI
+        case DESCRIPTION_REQUEST:
+            return( sizeof( EIBNETIP_HEADER ) + 8 );
+        case CONNECT_REQUEST:                                   // 2 HPAI + CRI (device management: 2 bytes)
+            return( sizeof( EIBNETIP_HEADER ) + 8 + 8 + 2 );
+        case CONNECT_RESPONSE:                                  // channel id + status (data endpoint + CRD if ok)
+        case CONNECTIONSTATE_RESPONSE:
+        case DISCONNECT_RESPONSE:
+            return( sizeof( EIBNETIP_HEADER ) + 2 );
+        case CONNECTIONSTATE_REQUEST:                           // channel id + reserved + HPAI
+        case DISCONNECT_REQUEST:
+            return( sizeof( EIBNETIP_HEADER ) + 2 + 8 );
+        case TUNNELLING_REQUEST:                                // connection header + cEMI message code
+        case DEVICE_CONFIGURATION_REQUEST:
+            return( sizeof( EIBNETIP_HEADER ) + sizeof( EIBNETIP_COMMON_CONNECTION_HEADER ) + 1 );
+        case TUNNELLING_ACK:
+        case DEVICE_CONFIGURATION_ACK:
+            return( sizeof( EIBNETIP_HEADER ) + sizeof( EIBNETIP_COMMON_CONNECTION_HEADER ));
+        default:
+            return( sizeof( EIBNETIP_HEADER ));
+    }
+}
+
+/*
+ * cEMI L_Data frame consistent with the received length (1.0.1)
+ * message code, additional info length + info, ctrl1, ctrl2, source, destination, length, TPCI, length data bytes
+ */
+static boolean validLData( uint8_t *cemi, int cemilen )
+{
+    int     addil;
+
+    if( cemilen < 2 ) return( FALSE );
+    addil = cemi[1];
+    if( cemilen < 2 + addil + 8 ) return( FALSE );
+    return( cemilen >= 2 + addil + 8 + cemi[2 + addil + 6] ? TRUE : FALSE );
+}
+
 /**
  * implements eibnet/ip core
  * handles client & server side
@@ -92,6 +135,10 @@ int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen
     int                     not_done;
     
     // get eibnet/ip header
+    if( rcvdatalen < sizeof( EIBNETIP_HEADER )) {
+        logDebug( system, "Protocol - Packet too short (%d bytes)", rcvdatalen );
+        return( -1 );
+    }
     head = (EIBNETIP_HEADER *) rcvdata; 
     
     // fix endian format
@@ -113,6 +160,11 @@ int EIBnetIPProtocolHandler( void *system, uint8_t *rcvdata, uint16_t rcvdatalen
     if( head->totalsize != rcvdatalen ) {
         // hmm... something went seriously wrong
         logDebug( system, "Protocol - Datasize does not match total size of packet" );
+        return( -1 );
+    }
+    if( rcvdatalen < minimumLength( head->servicetype )) {
+        // too short for its service type: the handlers below rely on this check (1.0.1)
+        logDebug( system, "Protocol - Service type 0x%04x: packet too short (%d bytes)", head->servicetype, rcvdatalen );
         return( -1 );
     }
     
@@ -312,9 +364,20 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen 
         return( 0 );
     }
 
+    if( conn_head->structlength != sizeof( EIBNETIP_COMMON_CONNECTION_HEADER )) {
+        logDebug( system, "Tunnelling frame with connection header length %d - discarded", conn_head->structlength );
+        return( 0 );
+    }
+
     switch( req_head->servicetype ) {
         case TUNNELLING_REQUEST:
             logDebug( system, "Tunneling request" );
+            if( (cemiframe->code == L_DATA_REQ || cemiframe->code == L_DATA_IND || cemiframe->code == L_DATA_CON) &&
+                !validLData( (uint8_t *) cemiframe, rcvdatalen - sizeof( EIBNETIP_HEADER ) - sizeof( EIBNETIP_COMMON_CONNECTION_HEADER ))) {
+                // malformed or truncated L_Data frame: discard without acknowledgement (1.0.1)
+                logDebug( system, "Tunnelling request with malformed L_Data frame (%d bytes) - discarded", rcvdatalen );
+                return( 0 );
+            }
 
             // check health and consistency of connection
             // KNXnet/IP tunnelling sequence counter rules (always since 2.0.11):
@@ -437,8 +500,8 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen 
                 // clear pending flag of request for current connection
                 if( system == EIBNETIP_SERVER ) {
                     for( queue = queueGetHead( system, queueModuleServer ); queue != NULL; queue = queueGetNext( system, queue, queueModuleServer )) {
-                        if( queue->pending_eibnet & (1 << connid) ) {
-                            queue->pending_eibnet &= ~(1 << connid);
+                        if( queue->pending_eibnet & ((connmask_t)1 << connid) ) {
+                            queue->pending_eibnet &= ~((connmask_t)1 << connid);
                             logDebug( system, "Cleared pending flag on connection %d (entry %d, channels = %02x, client = %02x, eibnet = %02x)",
                                       connid, queue->nr, queue->pending_channels, queue->pending_client, queue->pending_eibnet );
                             queueItemInactive( system, queue );
@@ -453,8 +516,8 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen 
                     }
                 } else {        // system = EIBNETIP_CLIENT
                     for( queue = queueGetHead( system, queueModuleClient ); queue != NULL; queue = queueGetNext( system, queue, queueModuleClient )) {
-                        if( queue->pending_client & (1 << connid) ) {
-                            queue->pending_client &= ~(1 << connid);
+                        if( queue->pending_client & ((clientmask_t)1 << connid) ) {
+                            queue->pending_client &= ~((clientmask_t)1 << connid);
                             logDebug( system, "Cleared pending flag on EIBnet/IP client connection %d (entry %d, channels = %02x, client = %02x, eibnet = %02x)",
                                       connid, queue->nr, queue->pending_channels, queue->pending_client, queue->pending_eibnet );
                             queueItemInactive( system, queue );
@@ -624,7 +687,7 @@ static void PrepareDeviceInformationDIB( EIBNETIP_DEVINF_DIB *dib, uint32_t my_i
     dib->structlength                       = sizeof( EIBNETIP_DEVINF_DIB );
     dib->descriptiontypecode                = DEVICE_INFO;
     dib->knxmedium                          = CONFIG_KNXMEDIUM;
-    dib->devicestatus                       = 0x01;                                 // program mode
+    dib->devicestatus                       = 0x00;                                 // not in programming mode (0x01 before 1.0.1)
     dib->eibaddress                         = htons( clientcon[0].knxaddress );
     dib->projectinstallationidentifier      = PROJECT_INSTALLATION_ID;
     dib->serialnumber[0]                    = CONFIG_SN0;
@@ -838,11 +901,15 @@ static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvda
     // extract control endpoint
     logDebug( system, "ConnectRequest from %s:%d", ip_addr( hpai_control->ip, ip_text ), ntohs( hpai_control->port ));
 
-    // extract data endpoint
-    hpai_data = (EIBNETIP_HPAI *) &rcvdata[hpai_control->structlength];
-
-    // extract cri
-    cri = (EIBNETIP_CRI_CRD *) &rcvdata[ hpai_control->structlength + hpai_data->structlength ];
+    // extract data endpoint and cri
+    // the length fields come from the network: both HPAIs must be 8 bytes and the CRI must fit (1.0.1)
+    hpai_data = (EIBNETIP_HPAI *) &rcvdata[sizeof( EIBNETIP_HPAI )];
+    cri = (EIBNETIP_CRI_CRD *) &rcvdata[2 * sizeof( EIBNETIP_HPAI )];
+    if( hpai_control->structlength != sizeof( EIBNETIP_HPAI ) || hpai_data->structlength != sizeof( EIBNETIP_HPAI ) ||
+        cri->structlength < 2 || 2 * sizeof( EIBNETIP_HPAI ) + cri->structlength > rcvdatalen ) {
+        logDebug( system, "ConnectRequest with invalid HPAI/CRI length - discarded" );
+        return;
+    }
 
     // prepare own hpai endpoint
     response = allocMemory( system, sizeof( EIBNETIP_CONNECT_RESPONSE ), "Connect response" );
@@ -953,7 +1020,8 @@ static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvda
                 error = E_CONNECTION_TYPE;
                 break;
             default:
-                logDebug( system, "Unsupported connection request. code:0x%e", cri->connectiontypecode );
+                logDebug( system, "Unsupported connection request. code:0x%02x", cri->connectiontypecode );
+                error = E_CONNECTION_TYPE;
                 break;
         }       
     }
@@ -999,6 +1067,11 @@ static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvda
     }
 
     // send response frame
+    // on error only channel id and status: no data endpoint and no CRD (KNXnet/IP 03.08.02; 1.0.1)
+    if( error != E_NO_ERROR ) {
+        response->channelid = 0;
+        tmp = 2 - (int) sizeof( EIBNETIP_CONNECT_RESPONSE );
+    }
     eibNetIpSendControl( system, NULL, hpai_control, CONNECT_RESPONSE, (uint8_t *) response, sizeof( EIBNETIP_CONNECT_RESPONSE ) + tmp );
     
     free( response );
@@ -1020,7 +1093,7 @@ static void handleConnectResponse( void *system, uint8_t *rcvdata, uint16_t rcvd
     }
 
     response = (EIBNETIP_CONNECT_RESPONSE *) rcvdata;
-    if( response->status == E_NO_ERROR && response->crd.structlength == 4 /* && response->crd.connectiontypecode == request->crd.connectiontypecode */ ) {
+    if( response->status == E_NO_ERROR && rcvdatalen >= sizeof( EIBNETIP_CONNECT_RESPONSE ) && response->crd.structlength == 4 ) {
         /*
          * connection successfully established
          */
@@ -1054,8 +1127,8 @@ static void handleConnectResponse( void *system, uint8_t *rcvdata, uint16_t rcvd
             logInfo( system, msgEIBnetTunnelEstablished, ip_addr( clientcon[0].hpai.ip, ip_text ));
         }
     } else {
-        clientcon[0].status               = response->status;
-        logDebug( system, "Invalid connection response from server (%02x, %02x)", response->status, response->crd.structlength );
+        clientcon[0].status               = (response->status != E_NO_ERROR) ? response->status : E_CONNECTION_TYPE;
+        logDebug( system, "Invalid connection response from server (status %02x, %d bytes)", response->status, rcvdatalen );
     }
     // signal sender thread
     pth_cond_notify( clientcon[0].condResponse, TRUE );
@@ -1175,6 +1248,11 @@ static void handleDisconnectRequest( void *system, uint8_t *rcvdata, uint16_t rc
         response[1] = E_CONNECTION_ID;
         eibNetIpSendControl( system, NULL, hpai_control, DISCONNECT_RESPONSE, (uint8_t *) &response, 2 );
         return;
+    }
+
+    // unknown channel: E_CONNECTION_ID (1.0.1; before, E_NO_ERROR)
+    if( conn->channelid == 0 ) {
+        response[1] = E_CONNECTION_ID;
     }
 
     // close channel

@@ -199,8 +199,9 @@ static int clientConnect( uint8_t type )
 
     // get my ip address for targeted server
     if( (r = network_getsourceaddress( clientcon[0].hpai.ip, &clientcon[0].ipSource )) != 0 ) {
-        logFatal( THIS_MODULE, msgEIBnetClientNoAddress, r );
-        Shutdown();
+        // e.g. no route yet at boot: an ordinary connect failure, retried by the caller (1.0.1; before: exit)
+        logError( THIS_MODULE, msgEIBnetClientNoAddress, r );
+        return( -1 );
     }
     clientcon[0].ipPort = htons( udp_port_data );
     logDebug( THIS_MODULE, "My address: %s, control port: %d, data port: %d", ip_addr( clientcon[0].ipSource, ip_text ), udp_port_control, udp_port_data );
@@ -311,8 +312,6 @@ static void clientShutdown( void )
 
     close( sock_eibclient_control );
     close( sock_eibclient_data );
-
-    releaseSignalling( THIS_MODULE, 0 );
     
     logInfo( THIS_MODULE, msgShutdown );
 }
@@ -391,7 +390,7 @@ void *EIBnetTunnelForward( void *arg )
         // secs = time( NULL ) +1;
         // (not if an acknowledgement arrived while we were walking the queue - see below)
         if( rewalk == FALSE ) {
-            logDebug( THIS_MODULE, "secs=%d, resend=%d", secs, resend.tv_sec );
+            logDebug( THIS_MODULE, "secs=%ld, resend=%ld", (long) secs, (long) resend.tv_sec );
             ev_wakeup = pth_event( PTH_EVENT_TIME, pth_time( (secs == 0) ? resend.tv_sec : secs, (secs == 0) ? resend.tv_usec : 0  ));
             queueWait( queueModuleClient, ev_wakeup );     // no lost wake-ups (2.0.10)
             if( pth_event_status( ev_wakeup ) != PTH_STATUS_OCCURRED ) {
@@ -409,7 +408,7 @@ void *EIBnetTunnelForward( void *arg )
             resend.tv_usec = 0;
         }
         while( pQueue != NULL ) {
-            logDebug( THIS_MODULE, "resend=%d.%d, now=%d.%d", resend.tv_sec, resend.tv_usec, now.tv_sec, now.tv_usec );
+            logDebug( THIS_MODULE, "resend=%ld.%06ld, now=%ld.%06ld", (long) resend.tv_sec, (long) resend.tv_usec, (long) now.tv_sec, (long) now.tv_usec );
             if( resend.tv_sec != 0 ) {
                 if( (now.tv_sec > resend.tv_sec) || ((now.tv_sec == resend.tv_sec) && now.tv_usec >= resend.tv_usec) ) {
                     // it could be time to re-send one of the requests - unless it has been acknowledged
@@ -455,7 +454,7 @@ void *EIBnetTunnelForward( void *arg )
                     
                     // if there is no active connection in this slot or it loops back to our server, mark as sent
                     if( clientcon[loop].channelid == 0 || clientcon[loop].loopback == loopbackOn ) {
-                        pQueue->pending_client &= ~(1 << loop);
+                        pQueue->pending_client &= ~((clientmask_t)1 << loop);
                         // logDebug( THIS_MODULE, "Do not send to connection %d", clientcon[loop].connectionid );
                     } else if( pending & 0x01 ) {
                         // send request
@@ -472,9 +471,10 @@ void *EIBnetTunnelForward( void *arg )
                                 // give up after 3 retries,
                                 // mark request as done for this connection,
                                 // and clear connection
-                                pQueue->pending_client &= ~(1 << loop);
-                                eibNetClearConnection( &clientcon[loop], 0 );
-                                logDebug( THIS_MODULE, "Connection %d timed out - cleared", clientcon[loop].connectionid );
+                                // tell the KNX IP interface (DISCONNECT_REQUEST), so it does not keep the tunnel (1.0.1)
+                                pQueue->pending_client &= ~((clientmask_t)1 << loop);
+                                logWarning( THIS_MODULE, msgEIBnetNoAck, "tunnel", clientcon[loop].channelid );
+                                clientDisconnect( "no acknowledgement" );
                             } else {
                                 // send request
                                 // upon receiving the corresponding ack, eibNetIpServer() will clear pending flag of queue entry
@@ -488,7 +488,7 @@ void *EIBnetTunnelForward( void *arg )
                                     resend.tv_sec = clientcon[loop].nextsend.tv_sec;
                                     resend.tv_usec = clientcon[loop].nextsend.tv_usec;
                                 }
-                                logDebug( THIS_MODULE, "Setting resend=%d.%03d", resend.tv_sec, resend.tv_usec );
+                                logDebug( THIS_MODULE, "Setting resend=%ld.%06ld", (long) resend.tv_sec, (long) resend.tv_usec );
                                 clientcon[loop].counter++;
                                 blocked |= ((clientmask_t)1 << loop);
                             }
@@ -525,7 +525,7 @@ void *EIBnetTunnelForward( void *arg )
         } else {
             secs = 0;
         }
-        logDebug( THIS_MODULE, "Next wake-up call @ %d.%d", (secs == 0) ? resend.tv_sec : secs, (secs == 0) ? resend.tv_usec : 0 );
+        logDebug( THIS_MODULE, "Next wake-up call @ %ld.%06ld", (long) ((secs == 0) ? resend.tv_sec : secs), (long) ((secs == 0) ? resend.tv_usec : 0) );
     }
         
     return( NULL );     // will never get here, but required to make compiler happy
@@ -573,9 +573,9 @@ void *EIBnetClientReceiverData( void *arg )
                 logDebug( THIS_MODULE, "Error reading data from gateway - ignoring: %d - %s", errno, strerror( errno ));
                 break;
             }
-            logDebug( THIS_MODULE, "Got %d bytes on data connection", bytes_read );
+            logDebug( THIS_MODULE, "Got %d bytes on data connection", (int) bytes_read );
             if( bytes_read >= EIBNETIP_FRAME_SIZE ) {
-                logDebug( THIS_MODULE, "Maximum frame size matched or exceeded (%d bytes)", bytes_read );
+                logDebug( THIS_MODULE, "Maximum frame size matched or exceeded (%d bytes)", (int) bytes_read );
             }
             if( bytes_read > 0 ) {
                 break;
@@ -646,9 +646,9 @@ void *EIBnetClientReceiverControl( void *arg )
                 logDebug( THIS_MODULE, "Error reading control data from gateway - ignoring: %d - %s", errno, strerror( errno ));
                 break;
             }
-            logDebug( THIS_MODULE, "Got %d bytes on control connection", bytes_read );
+            logDebug( THIS_MODULE, "Got %d bytes on control connection", (int) bytes_read );
             if( bytes_read >= EIBNETIP_FRAME_SIZE ) {
-                logDebug( THIS_MODULE, "Maximum frame size matched or exceeded (%d bytes)", bytes_read );
+                logDebug( THIS_MODULE, "Maximum frame size matched or exceeded (%d bytes)", (int) bytes_read );
             }
             if( bytes_read > 0 ) {
                 break;
@@ -716,7 +716,7 @@ void *EIBnetClient( void *arg )
     sock_eibclient_data = openSocket( &addr_data, 0 );
     udp_port_data = ntohs( addr_data.sin_port );
     if( sock_eibclient_control < 0 || sock_eibclient_data < 0 ) {
-        logFatal( THIS_MODULE, msgEIBnetSocket );
+        logFatal( THIS_MODULE, msgEIBnetSocket, errno );
         Shutdown();
     }
 
@@ -739,17 +739,17 @@ void *EIBnetClient( void *arg )
      */
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetClientReceiverControl" );
     if( (tid_recvcontrol = pth_spawn( thread_attr, EIBnetClientReceiverControl, NULL )) == NULL ) {
-        logFatal( THIS_MODULE, msgInitThread );
+        logFatal( THIS_MODULE, msgInitThread, "EIBnetClientReceiverControl" );
         Shutdown();
     }
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetClientReceiverData" );
     if( (tid_recvdata = pth_spawn( thread_attr, EIBnetClientReceiverData, NULL )) == NULL ) {
-        logFatal( THIS_MODULE, msgInitThread );
+        logFatal( THIS_MODULE, msgInitThread, "EIBnetClientReceiverData" );
         Shutdown();
     }
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetClientForward" );
     if( (tid_fwdclient = pth_spawn( thread_attr, EIBnetTunnelForward, NULL )) == NULL ) {
-        logFatal( THIS_MODULE, msgInitThread );
+        logFatal( THIS_MODULE, msgInitThread, "EIBnetClientForward" );
         Shutdown();
     }
     pth_attr_destroy( thread_attr );

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Minimal fake KNXnet/IP tunnelling server for loopback testing of eibnetmux.
 Answers CONNECT, CONNECTIONSTATE, DISCONNECT, acks TUNNELLING_REQUEST, sends L_Data.con,
-and answers GroupValueRead with GroupValueResponse value 1 (DPT1 'on').
+and answers GroupValueRead with GroupValueResponse value 1 (DPT1 'on'); echoes long (> 64 byte) group writes.
 Also simulates a KNX device with individual address 1.1.10 (transport layer style 1):
 T_Connect/T_Disconnect, T_Data_Connected with sequence numbers, T_ACK/T_NAK, and
 A_DeviceDescriptor_Read, A_Memory_Read/Write, A_PropertyValue_Read/Write.
@@ -99,8 +99,10 @@ while True:
             continue
         dst = struct.unpack('>H', f[4:6])[0]; apci = ((f[7] & 3) << 8) | f[8]
         kind = {0: 'READ', 0x40: 'RESPONSE'}.get(apci & 0x3c0, 'WRITE')
-        log('TUNNELLING_REQUEST seq=%d %s %s data=%s' % (seq, kind, ga(dst), f[8:].hex()))
+        log('TUNNELLING_REQUEST seq=%d %s %s data=%s' % (seq, kind, ga(dst), f[8:40].hex()))
         tunnel(bytes([0x2E]) + cemi[1:])                     # L_Data.con
+        if kind == 'WRITE' and len(pkt) > 64:                 # long frame: echo it back from the bus (L_Data.ind)
+            tunnel(bytes([0x29]) + cemi[1:]); log('  -> long frame echoed, %d bytes' % len(pkt))
         if kind == 'READ':
             ind = bytes([0x29, 0, 0xBC, 0xE0, 0x11, 0x01]) + struct.pack('>H', dst) + bytes([1, 0x00, 0x41])
             tunnel(ind); log('  -> GroupValueResponse %s = 1' % ga(dst))
