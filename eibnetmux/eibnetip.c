@@ -436,7 +436,7 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen,
                             // device busy with another client's transport connection: T_Disconnect from the device,
                             // as a device in the connected state would answer a second T_Connect (2.0.10)
                             logDebug( system, "Connection %d: Reply with T_Disconnect from the device", connid );
-                            queueAddRequestLocal( system, tcRejectFrame( system, rcvdata, rcvdatalen ), rcvdatalen,
+                            queueAddRequestOwner( system, tcRejectFrame( system, rcvdata, rcvdatalen ), rcvdatalen,
                                                   queueTypeOriginator, connid, eibcon[connid].connectionid );
                         }
                         queueNotify( QUEUE_NOTIFY_SERVERS );
