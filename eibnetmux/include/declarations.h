@@ -64,7 +64,6 @@ extern int      round_double( double real );
 extern uint16_t min16( uint16_t v1, uint16_t v2 );
 extern int      fromHex( unsigned char c, unsigned char *r );
 extern uint32_t getConnectionId( void *logger );
-extern int      readFromSocket( void *logger, int sock, int clientid, void *ptr, uint16_t bytes, uint16_t maxbytes, unsigned int timeout );
 
 // server.c
 extern void     *EIBnetServer( void *arg );
@@ -78,12 +77,6 @@ extern int      EIBnetClientGetConnectionById( uint8_t channelid );
 // eibnetip.c
 extern int      eibGetUsedIds( void *system, uint32_t **array, int entries );
 extern unsigned char *eibNetModifyRequest( void *, unsigned char *buf, uint16_t len, uint8_t type );
-
-// eibdserver.c
-extern int      eibdGetUsedIds( void *system, uint32_t **array, int entries );
-extern char     *eibdServerStatus( void );
-extern void     *EIBDListener( void *arg );
-extern void     EIBDSecurityReload( void );
 
 /*
  * global variables declarations

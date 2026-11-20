@@ -79,7 +79,6 @@ static void             mainDumpThreadState( void );
  * start all required threads
  *      - eibnet/ip client
  *      - eibnet/ip server
- *      - eibd server
  * then wait on message port for shutdown command
  */
 int main(int argc, char **argv )
@@ -233,12 +232,6 @@ int main(int argc, char **argv )
         for( p_secAddr = config.secEIBnetip; p_secAddr != NULL; p_secAddr = p_secAddr->next ) {
             printf( "      %d: %d-%s/%s\n", p_secAddr->rule, p_secAddr->type, ip_addr( p_secAddr->address, ip_text ), ip_addr( p_secAddr->mask, NULL ));
         }
-        printf( "    eibd clients:\n" );
-        printf( "      default auth: %d\n", config.defaultAuthEIBD );
-        printf( "      max auth....: %d\n", config.maxAuthEIBD );
-        for( p_secAddr = config.secEIBD; p_secAddr != NULL; p_secAddr = p_secAddr->next ) {
-            printf( "      %d: %d-%s/%s\n", p_secAddr->rule, p_secAddr->type, ip_addr( p_secAddr->address, ip_text ), ip_addr( p_secAddr->mask, NULL ));
-        }
         printf( "    eibnetmux clients:\n" );
         for( p_secAddr = config.secClients; p_secAddr != NULL; p_secAddr = p_secAddr->next ) {
             printf( "      %d: %d-%s/%s\n", p_secAddr->rule, p_secAddr->type, ip_addr( p_secAddr->address, ip_text ), ip_addr( p_secAddr->mask, NULL ));
@@ -369,13 +362,6 @@ int main(int argc, char **argv )
             exit( -2 );
         }
     }
-    if( config.servers & SERVER_EIBD ) {
-        pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBDServer" );
-        if( pth_spawn( thread_attr, EIBDListener, NULL ) == NULL ) {
-            logFatal( THIS_MODULE, msgInitThread, "EIBDServer" );
-            exit( -2 );
-        }
-    }
     pth_attr_destroy( thread_attr );
     
     /*
@@ -452,7 +438,6 @@ int main(int argc, char **argv )
                 logInfo( THIS_MODULE, msgConfigSecurity );
                 // 2.0.12: close existing connections that the new rules deny
                 EIBnetServerSecurityReload();
-                EIBDSecurityReload();
             } else {
                 logCritical( THIS_MODULE, msgConfigSecurityError );
             }

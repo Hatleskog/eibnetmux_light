@@ -435,7 +435,6 @@ uint32_t getConnectionId( void *module )
     entries = 0;
     sorted = NULL;
     entries = eibGetUsedIds( module, &sorted, 0 );
-    entries = eibdGetUsedIds( module, &sorted, entries );
     if( entries == 0 ) {
         if( sorted != NULL ) free( sorted );
         lastconnection_id = 1;
@@ -466,96 +465,3 @@ uint32_t getConnectionId( void *module )
     return( ++lastconnection_id );
 }
 
-
-/*
- * readFromSocket
- * 
- * read data from socket
- * check for timeout or aborted socket connection
- */
-int readFromSocket( void *module, int sock, int connid, void *ptr, uint16_t bytes, uint16_t maxbytes, unsigned int timeout )
-{
-    pth_event_t     ev_wakeup = NULL;
-    time_t          secs;
-    int             len;
-    int             bytes_read;
-    int             to_read;
-    char            tmp;
-    boolean         abort;
-    unsigned char   *buf;
-
-    logDebug( module, "Connection %d: reading %d bytes (maximum %d)", connid, bytes, maxbytes );
-    
-    abort = false;
-    buf = ptr;
-    to_read = min16( bytes, maxbytes );
-    if( timeout > 0 ) {
-        secs = time( NULL ) + timeout;
-        ev_wakeup = pth_event( PTH_EVENT_TIME, pth_time( secs, 0 ));
-    }
-    for( bytes_read = 0; bytes_read < to_read; ) {
-        if( ev_wakeup != NULL ) {
-            len = pth_read_ev( sock, &buf[bytes_read], to_read - bytes_read, ev_wakeup );
-            if( pth_event_status( ev_wakeup ) == PTH_STATUS_OCCURRED ) {
-                // timeout on read
-                logError( module, msgSocketNoData, connid, timeout );
-                abort = true;
-                break;
-            }
-        } else {
-            len = pth_read( sock, &buf[bytes_read], to_read - bytes_read );
-        }
-        bytes_read += len;
-        if( len == 0 ) {
-            // end of file means client closed connection
-            if( bytes_read == 0 ) {
-                // - after the previous command - close
-                logVerbose( module, msgSocketConnectionClosed, connid );
-            } else {
-                // - in the middle of sending something - abort
-                logVerbose( module, msgSocketUnexpectedClose, connid );
-            }
-            abort = true;
-            break;
-        }
-    }
-    
-    if( bytes_read > 0 ) {
-        buf = (unsigned char *)hexdump( module, ptr, bytes_read );
-        logTraceEIBD( module, msgSocketReadData, connid, bytes_read, buf );
-        free( buf );
-    }
-    
-    // skip over rest if maxbytes was exhausted
-    if( abort == false ) {
-        while( bytes_read < bytes ) {
-            if( ev_wakeup != NULL ) {
-                len = pth_read_ev( sock, &tmp, 1, ev_wakeup );
-                if( pth_event_status( ev_wakeup ) == PTH_STATUS_OCCURRED ) {
-                    // timeout on read
-                    logError( module, msgSocketNoData, connid, timeout );
-                    abort = true;
-                    break;
-                }
-            } else {
-                len = pth_read( sock, &tmp, 1 );
-            }
-            bytes_read += len;
-            if( len == 0 ) {
-                // end of file means client closed connection - abort
-                logVerbose( module, msgSocketUnexpectedClose, connid );
-                abort = true;
-                break;
-            }
-        }
-    }
-    
-    if( ev_wakeup != NULL ) {
-        pth_event_free( ev_wakeup, PTH_FREE_ALL );
-    }
-    if( abort == true ) {
-        return( -1 );
-    }
-    
-    return( 0 );
-}

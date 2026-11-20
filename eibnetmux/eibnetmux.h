@@ -54,7 +54,6 @@
 #define MP_SHUTDOWN             "shutdown"
 
 #define SERVER_EIBNET           1
-#define SERVER_EIBD             8
 
 #define BUFSIZE_IPADDR          17
 
@@ -174,8 +173,6 @@ typedef struct {
     uint8_t         servers;
     uint32_t        eib_ip;
     uint16_t        eib_port;
-    uint32_t        eibd_ip;
-    uint16_t        eibd_port;
     char            *pidfile;
     uid_t           user;
     gid_t           group;
@@ -196,7 +193,6 @@ typedef struct {
     dhm_context     *dhm;
 #endif
     int             dump;
-    uint16_t        eibdclients;
 } sConfig;
 
 #include "include/declarations.h"

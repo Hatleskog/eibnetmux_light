@@ -421,15 +421,6 @@ static void queueAdd( void *module, unsigned char *buf, int len, eQueueType type
                 pending_eibnet &= ~(1 << originator);
             }
         }
-        if( config.servers & SERVER_EIBD ) {
-            // eibd server is running
-            pending_channels |= queueModuleEIBD;
-            
-            // exclude originator if required
-            if( type & queueTypeExcludeEIBD ) {
-                exclude_EIBD = originator;
-            }
-        }
     }
     if( type & queueTypeOriginator ) {
         if( config.servers & SERVER_EIBNET ) {
