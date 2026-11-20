@@ -87,13 +87,10 @@ typedef struct pthc_message {           /* Pth message ports are not used - plac
 #define PTH_STATUS_OCCURRED     1
 #define PTH_FREE_THIS           0
 #define PTH_FREE_ALL            1
-#define PTH_CTRL_GETTHREADS     1
-#define PTH_CTRL_DUMPSTATE      2
 
 /* library control */
 extern int          pth_init( void );
 extern int          pth_kill( void );
-extern long         pth_ctrl( unsigned long query, ... );
 
 /* threads */
 extern pth_attr_t   pth_attr_new( void );
@@ -103,7 +100,6 @@ extern int          pth_attr_destroy( pth_attr_t a );
 extern pth_t        pth_spawn( pth_attr_t a, void *(*func)( void * ), void *arg );
 extern pth_t        pth_self( void );
 extern int          pth_yield( pth_t t );
-extern void         pth_exit( void *value ) __attribute__(( noreturn ));
 extern int          pth_abort( pth_t t );
 extern int          pth_raise( pth_t t, int sig );
 
@@ -114,7 +110,6 @@ extern pth_event_t  pth_event( unsigned long spec, ... );
 extern int          pth_event_status( pth_event_t ev );
 extern int          pth_event_free( pth_event_t ev, int mode );
 extern int          pth_nap( pth_time_t naptime );
-extern int          pth_usleep( unsigned int usec );
 
 /* synchronisation */
 extern int          pth_mutex_init( pth_mutex_t *m );
@@ -129,13 +124,8 @@ extern int          pth_sigmask( int how, const sigset_t *set, sigset_t *oset );
 extern int          pth_sigwait( const sigset_t *set, int *sig );
 
 /* I/O */
-extern ssize_t      pth_read( int fd, void *buf, size_t nbytes );
-extern ssize_t      pth_read_ev( int fd, void *buf, size_t nbytes, pth_event_t ev );
-extern ssize_t      pth_write( int fd, const void *buf, size_t nbytes );
-extern ssize_t      pth_write_ev( int fd, const void *buf, size_t nbytes, pth_event_t ev );
 extern ssize_t      pth_recvfrom( int fd, void *buf, size_t nbytes, int flags, struct sockaddr *from, socklen_t *fromlen );
 extern ssize_t      pth_recvfrom_ev( int fd, void *buf, size_t nbytes, int flags, struct sockaddr *from, socklen_t *fromlen, pth_event_t ev );
 extern ssize_t      pth_sendto( int fd, const void *buf, size_t nbytes, int flags, const struct sockaddr *to, socklen_t tolen );
-extern int          pth_accept( int fd, struct sockaddr *addr, socklen_t *addrlen );
 
 #endif /*PTHCOMPAT_H_*/

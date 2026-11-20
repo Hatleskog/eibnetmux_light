@@ -45,20 +45,10 @@ extern int      network_getsourceaddress( uint32_t dest, uint32_t *src );
 extern void     Shutdown( void );
 extern char     *hexdump( void *logger, void *string, int len );
 extern char     *ip_addr( uint32_t ip, char *buf );
-extern char     *knx_group( void *logger, uint16_t knxaddress );
-extern char     *knx_physical( void *logger, uint16_t knxaddress );
 extern void     *allocMemory( void *logger, size_t size, char *description );
-#ifdef WITH_MEMORY
-extern void     freeMemory( void *module, void *mem );
-extern void     dumpMemory( void *module );
-#endif
 extern void     *reallocMemory( void *logger, void *org, size_t size );
 // extern void     *mempcpy( void *dest, void *source, uint16_t len );
 extern void     AbortSignalHandler( int signal );
-extern uint16_t AppendBytes( uint16_t index, char *buf, uint16_t size, uint32_t value );
-extern int      round_double( double real );
-extern uint16_t min16( uint16_t v1, uint16_t v2 );
-extern int      fromHex( unsigned char c, unsigned char *r );
 extern uint32_t getConnectionId( void *logger );
 
 // server.c

@@ -67,8 +67,6 @@ uint16_t                 eibnetSrcPort = 0;                         // UDP sourc
  */
 static pth_t            tid_receiver = 0;
 static pth_t            tid_fwdserver = 0;
-static uint32_t         statsTotalSent = 0;                     // statistics
-static uint32_t         statsTotalReceived = 0;
 
 
 /*
@@ -107,7 +105,6 @@ static void serverShutdown( void )
             logDebug( THIS_MODULE, "Close connection %d", eibcon[loop].connectionid );
             disconn->channelid = eibcon[loop].channelid;
             disconn->control_endpoint.ip = eibcon[loop].ipSource;
-            statsTotalSent++;
             (void) eibNetIpSendControl( EIBNETIP_SERVER, NULL, &eibcon[loop].hpai, DISCONNECT_REQUEST, (uint8_t *)request, length );
             eibNetClearConnection( &eibcon[loop], 0 );
         }
@@ -154,8 +151,6 @@ void *EIBnetServerForward( void *arg )
 
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGUSR1 );
-    sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
@@ -402,8 +397,6 @@ void *EIBnetServer( void *arg )
 
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGUSR1 );
-    sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
@@ -530,7 +523,6 @@ void *EIBnetServer( void *arg )
         dump = hexdump( EIBNETIP_SERVER, buf, len );
         logTraceServer( EIBNETIP_SERVER, msgFrameReceived, ip_addr( client.sin_addr.s_addr, ip_text ), ntohs( client.sin_port ), dump );
         free( dump );
-        statsTotalReceived++;
         if( len >= 0 ) {
             if( (tmp = EIBnetIPProtocolHandler( EIBNETIP_SERVER, buf, len )) > 0 ) {
                 // request has not finished completely

@@ -16,7 +16,7 @@ eibnetmux_SOURCES = main.c config.c log.c network.c util.c \
 noinst_HEADERS = include/declarations.h include/eibnetip_private.h eibnetmux.h \
 		 include/log.h \
 		 include/eibnetip.h \
-		 include/types.h include/util.h include/util_private.h \
+		 include/types.h include/util.h \
 		 include/pthcompat.h
 
 MAINTAINERCLEANFILES    = Makefile.in aclocal.m4 configure config.h.in

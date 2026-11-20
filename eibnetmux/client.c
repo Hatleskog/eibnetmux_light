@@ -65,13 +65,6 @@ static pth_t            tid_heartbeat = 0;
 static pth_t            tid_recvcontrol = 0;
 static pth_t            tid_recvdata = 0;
 static pth_t            tid_fwdclient = 0;
-static pth_cond_t       condClientState;                        // signals heartbeat thread about changes of client connection
-static pth_mutex_t      mtxClientState;
-static uint8_t          clientConnectionActive = TRUE;
-static uint32_t         statsTotalSent = 0;                     // statistics
-static uint32_t         statsTotalReceived = 0;
-static uint16_t         statsHeartbeatsMissed = 0;
-static time_t           statsUptime = 0;
 
 
 /*
@@ -178,7 +171,6 @@ static void clientHeartbeat( void )
     // send request
     pth_mutex_acquire( &mtxClientInUse, FALSE, NULL );
     clientcon[0].statsPacketsSent++;
-    statsTotalSent++;
     eibNetIpSendControl( EIBNETIP_CLIENT, &clientcon[0], &clientcon[0].hpai, CONNECTIONSTATE_REQUEST, (uint8_t *)request, sizeof( EIBNETIP_CONNECTSTATE_REQUEST ));
     pth_mutex_release( &mtxClientInUse );
 
@@ -238,7 +230,6 @@ static int clientConnect( uint8_t type )
     // send request
     pth_mutex_acquire( &mtxClientInUse, FALSE, NULL );
     clientcon[0].statsPacketsSent++;
-    statsTotalSent++;
     r = eibNetIpSendControl( EIBNETIP_CLIENT, &clientcon[0], &clientcon[0].hpai, CONNECT_REQUEST, (uint8_t *)request, sizeof( EIBNETIP_CONNECT_REQUEST ));
     pth_mutex_release( &mtxClientInUse );
     
@@ -246,7 +237,6 @@ static int clientConnect( uint8_t type )
     
     if( r == 0 ) {
         if( clientcon[0].status == E_NO_ERROR ) {
-            statsUptime = time( NULL );
             return( 0 );
         } else {
             return( -1  );
@@ -292,10 +282,8 @@ static void clientDisconnect( char *reason )
         // do NOT lock the connection here
         // mutex may still be locked if we are called in case of an error
         // just "abort" the connection
-        statsTotalSent++;
         // eibNetIpSendControl( EIBNETIP_CLIENT, &clientcon[0], &clientcon[0].hpai, DISCONNECT_REQUEST, (uint8_t *)request, length );
         eibNetIpSendControl( EIBNETIP_CLIENT, NULL, &clientcon[0].hpai, DISCONNECT_REQUEST, (uint8_t *)request, length );
-        statsUptime = 0;
         
         free( request );
     }
@@ -344,11 +332,8 @@ void EIBnetClientSwitchConnectionType( uint8_t type )
     
     logDebug( THIS_MODULE, "Switching connection type: %02x --> %02x", config.tunnelmode, type );
     
-    clientDisconnect( "Switching connection type" );
+    clientDisconnect( "switching connection type" );
     clientConnect( type );
-    if( type == TUNNEL_BUSMONITOR ) {
-        logWarning( THIS_MODULE, msgEIBnetMonitorActive );
-    }
 }
 
 
@@ -396,8 +381,6 @@ void *EIBnetTunnelForward( void *arg )
 
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGUSR1 );
-    sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
@@ -572,8 +555,6 @@ void *EIBnetClientReceiverData( void *arg )
 
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGUSR1 );
-    sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
@@ -614,7 +595,6 @@ void *EIBnetClientReceiverData( void *arg )
         free( dump );
         
         clientcon[0].statsPacketsReceived++;
-        statsTotalReceived++;
         if( len >= 0 ) {
             if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len ) > 0 ) {
                 // request has not finished completely
@@ -648,8 +628,6 @@ void *EIBnetClientReceiverControl( void *arg )
 
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGUSR1 );
-    sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
@@ -690,7 +668,6 @@ void *EIBnetClientReceiverControl( void *arg )
         free( dump );
         
         clientcon[0].statsPacketsReceived++;
-        statsTotalReceived++;
         if( len >= 0 ) {
             if( EIBnetIPProtocolHandler( EIBNETIP_CLIENT, buf, len ) > 0 ) {
                 // request has not finished completely
@@ -718,9 +695,7 @@ void *EIBnetClientReceiverControl( void *arg )
 void *EIBnetClient( void *arg )
 {
     pth_attr_t              thread_attr;
-    pth_event_t             ev_heartbeat;
     pth_time_t              nap_time;
-    time_t                  secs;
     sigset_t                signal_set;
     struct sockaddr_in      addr_control, addr_data;
     long                    retry_wait;
@@ -731,14 +706,9 @@ void *EIBnetClient( void *arg )
 
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGUSR1 );
-    sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
-    
-    pth_mutex_init( &mtxClientState );
-    pth_cond_init( &condClientState );
     
     // initialise client connection data
     clientInitConnectionData();
@@ -789,20 +759,9 @@ void *EIBnetClient( void *arg )
     
     // establish connection to server
     while( true ) {
-        // wait until connection is enabled
-        // (it is by default but can be suspended using the management interface)
-        while( clientConnectionActive == FALSE ) {
-            pth_mutex_acquire( &mtxClientState, FALSE, NULL );
-            pth_cond_await( &condClientState, &mtxClientState, NULL );
-            pth_mutex_release( &mtxClientState );
-            logVerbose( THIS_MODULE, msgEIBnetClientActive );
-        }
         retry_wait = 10;
         retry = 0;
         while( clientcon[0].channelid == 0 ) {
-            if( clientConnectionActive == FALSE ) {
-                break;
-            }
             // channelid will be >0 if connection is established to remote server
             // set by EIBnetClientReceiverControl()
             result = clientConnect( TUNNEL_LINKLAYER );
@@ -832,24 +791,8 @@ void *EIBnetClient( void *arg )
              * in the meantime we should receive the acknowledgement (by EIBnetClientReceiverControl)
              * if not, consider connection broken and close it
              * this thread will then automatically try to re-establish it
-             * this thread is also woken up if client connection is suspended
              */
-            secs = time( NULL ) + HEARTBEAT_INTERVAL;
-            ev_heartbeat = pth_event( PTH_EVENT_TIME, pth_time( secs, 0 ));
-            pth_mutex_acquire( &mtxClientState, FALSE, NULL );
-            pth_cond_await( &condClientState, &mtxClientState, ev_heartbeat );
-            pth_mutex_release( &mtxClientState );
-            pth_event_free( ev_heartbeat, PTH_FREE_ALL );
-            if( clientConnectionActive == FALSE ) {
-                logVerbose( THIS_MODULE, msgEIBnetClientSuspend );
-                clientDisconnect( "client deactivated" );
-                break;
-            }
-            
-            // pth_nap( pth_timeout( HEARTBEAT_INTERVAL, 0 ));
-            if( clientcon[0].counter > 0 ) {
-                statsHeartbeatsMissed++;
-            }
+            pth_nap( pth_time( HEARTBEAT_INTERVAL, 0 ));
             if( ++clientcon[0].counter > 2 ) {
                 logCritical( THIS_MODULE, msgEIBnetClientHeartbeat );
                 clientDisconnect( "missed heartbeat" );

@@ -24,9 +24,6 @@
 #include <stdint.h>
 #include <time.h>
 
-#ifdef WITH_MEMORY
-#define free(x) freeMemory( THIS_MODULE, x )
-#endif
 
 typedef void (*sighandler_t)( int );
 

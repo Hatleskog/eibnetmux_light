@@ -329,7 +329,6 @@ int pth_init( void )
     sigemptyset( &managed_signals );
     sigaddset( &managed_signals, SIGINT );
     sigaddset( &managed_signals, SIGTERM );
-    sigaddset( &managed_signals, SIGUSR2 );
     wake_sig = SIGRTMIN;
     memset( &sa, 0, sizeof( sa ));
     sa.sa_handler = wake_handler;       /* no SA_RESTART: interrupts ppoll() */
@@ -369,28 +368,6 @@ int pth_kill( void )
     return( TRUE );
 }
 
-
-long pth_ctrl( unsigned long query, ... )
-{
-    va_list             ap;
-    FILE                *fp;
-    struct pthc_thread  *t;
-    long                rc = 0;
-
-    ensure_init();
-    va_start( ap, query );
-    if( query & PTH_CTRL_GETTHREADS ) {
-        rc = thread_count;
-    } else if( query & PTH_CTRL_DUMPSTATE ) {
-        fp = va_arg( ap, FILE * );
-        fprintf( fp, "eibnetmux thread state (POSIX threads, %ld threads)\n", thread_count );
-        for( t = thread_list; t != NULL; t = t->next ) {
-            fprintf( fp, "  thread %p '%s'%s\n", (void *)t, t->name, (t == self_t) ? " (current)" : "" );
-        }
-    }
-    va_end( ap );
-    return( rc );
-}
 
 
 /*
@@ -532,10 +509,13 @@ int pth_yield( pth_t t )
 }
 
 
-void pth_exit( void *value )
+
+/* end the calling thread (thread_cleanup() releases token and mutexes) */
+static void pth_exit( void *value ) __attribute__(( noreturn ));
+static void pth_exit( void *value )
 {
     ensure_init();
-    pthread_exit( value );      /* thread_cleanup() releases token and mutexes */
+    pthread_exit( value );
 }
 
 
@@ -689,16 +669,6 @@ int pth_nap( pth_time_t naptime )
     return( sleep_released( &req ) == 0 ? TRUE : FALSE );
 }
 
-
-int pth_usleep( unsigned int usec )
-{
-    struct timespec req;
-
-    ensure_init();
-    req.tv_sec = usec / 1000000;
-    req.tv_nsec = (usec % 1000000) * 1000;
-    return( sleep_released( &req ));
-}
 
 
 /*
@@ -856,7 +826,7 @@ int pth_cond_notify( pth_cond_t *c, int broadcast )
 
 /*
  * signals
- * SIGINT, SIGTERM, SIGUSR2 stay blocked in every thread and are
+ * SIGINT and SIGTERM stay blocked in every thread and are
  * received synchronously by the main thread in pth_sigwait()
  */
 int pth_sigmask( int how, const sigset_t *set, sigset_t *oset )
@@ -917,88 +887,7 @@ static int would_block( int err )
 }
 
 
-/* temporarily switch descriptor to non-blocking mode (only while holding the run token) */
-static int nb_on( int fd )
-{
-    int     flags = fcntl( fd, F_GETFL );
 
-    if( flags != -1 && !(flags & O_NONBLOCK) ) {
-        fcntl( fd, F_SETFL, flags | O_NONBLOCK );
-    }
-    return( flags );
-}
-
-static void nb_off( int fd, int flags )
-{
-    int     saved_errno = errno;
-
-    if( flags != -1 && !(flags & O_NONBLOCK) ) {
-        fcntl( fd, F_SETFL, flags );
-    }
-    errno = saved_errno;
-}
-
-
-ssize_t pth_read_ev( int fd, void *buf, size_t nbytes, pth_event_t ev )
-{
-    ssize_t rc;
-    int     flags, w;
-
-    ensure_init();
-    for( ;; ) {
-        flags = nb_on( fd );
-        rc = read( fd, buf, nbytes );
-        nb_off( fd, flags );
-        if( rc >= 0 || (!would_block( errno ) && errno != EINTR) ) return( rc );
-        if( (w = wait_fd( fd, POLLIN, ev )) <= 0 ) {
-            if( w == 0 ) errno = EINTR;
-            return( -1 );
-        }
-    }
-}
-
-
-ssize_t pth_read( int fd, void *buf, size_t nbytes )
-{
-    return( pth_read_ev( fd, buf, nbytes, NULL ));
-}
-
-
-/* like Pth: write all bytes (unless an error or the event occurs) */
-ssize_t pth_write_ev( int fd, const void *buf, size_t nbytes, pth_event_t ev )
-{
-    const char  *p = buf;
-    size_t      done = 0;
-    ssize_t     rc;
-    int         flags, w;
-
-    ensure_init();
-    while( done < nbytes ) {
-        flags = nb_on( fd );
-        rc = write( fd, p + done, nbytes - done );
-        nb_off( fd, flags );
-        if( rc > 0 ) {
-            done += rc;
-            continue;
-        }
-        if( rc == -1 && errno == EINTR ) continue;
-        if( rc == -1 && would_block( errno )) {
-            if( (w = wait_fd( fd, POLLOUT, ev )) <= 0 ) {
-                if( w == 0 ) errno = EINTR;
-                return( (done > 0) ? (ssize_t)done : -1 );
-            }
-            continue;
-        }
-        return( (done > 0) ? (ssize_t)done : -1 );
-    }
-    return( (ssize_t)done );
-}
-
-
-ssize_t pth_write( int fd, const void *buf, size_t nbytes )
-{
-    return( pth_write_ev( fd, buf, nbytes, NULL ));
-}
 
 
 /*
@@ -1040,18 +929,3 @@ ssize_t pth_sendto( int fd, const void *buf, size_t nbytes, int flags, const str
     }
 }
 
-
-int pth_accept( int fd, struct sockaddr *addr, socklen_t *addrlen )
-{
-    int     rc, flags;
-
-    ensure_init();
-    for( ;; ) {
-        flags = nb_on( fd );
-        rc = accept( fd, addr, addrlen );
-        nb_off( fd, flags );
-        if( rc >= 0 ) return( rc );
-        if( !would_block( errno ) && errno != EINTR && errno != ECONNABORTED ) return( -1 );
-        if( wait_fd( fd, POLLIN, NULL ) < 0 ) return( -1 );
-    }
-}

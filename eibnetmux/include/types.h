@@ -43,13 +43,6 @@ typedef enum _eShutdownCallbacks {
  */
 typedef unsigned char           boolean;
 
-#ifdef WITH_AUTHENTICATION
-#if ( POLARSSL_LENGTH_TYPE == 1 )
-typedef int     polarssl_len_t;
-#else
-typedef size_t  polarssl_len_t;
-#endif
-#endif
 
 
 /*

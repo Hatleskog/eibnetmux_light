@@ -919,23 +919,8 @@ static void handleConnectRequest( void *system, uint8_t *rcvdata, uint16_t rcvda
                             error = E_CONNECTION_TYPE;
                             break;
                         case TUNNEL_BUSMONITOR:
-#ifdef WITH_BUSMONITOR
-                            if( config.tunnelmode == cri->protocolindependentdata ) {
-                                // connection already in bus monitoring mode
-                                eibcon[channelid].connectioninfo = TUNNEL_BUSMONITOR;
-                            } else if( nr_clients == 0 ) {
-                                // connection mode can be changed
-                                eibcon[channelid].connectioninfo = TUNNEL_BUSMONITOR;
-                                // notify our client side
-                                EIBnetClientSwitchConnectionType( TUNNEL_BUSMONITOR );
-                            } else {
-                                logWarning( system, msgEIBnetTypeBlocked, config.tunnelmode, cri->protocolindependentdata, "bus monitoring connection" );
-                                error = E_CONNECTION_TYPE;
-                            }
-#else
                             logWarning( system, msgEIBnetBadType, "Bus monitor" );
                             error = E_CONNECTION_TYPE;
-#endif
                             break;
                         default:
                             logWarning( system, msgEIBnetBadType, "unknown type" );

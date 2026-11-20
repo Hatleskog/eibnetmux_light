@@ -49,6 +49,10 @@
 #define true                    1
 #define MP_SHUTDOWN             "shutdown"
 
+#ifndef PROGRAM_NAME
+#define PROGRAM_NAME            "eibnetmux"
+#endif
+
 #define SERVER_EIBNET           1
 
 #define BUFSIZE_IPADDR          17
@@ -64,42 +68,23 @@ typedef enum _eRunMode {
 } eRunMode;
 
 typedef enum _eEIBConnection {
-    eibConEIBD,
-    eibConEIBNetIPTunnel,
-    eibConEIBNetIPRouter,
-    eibConTPuart,
-    eibConFT12
+    eibConEIBNetIPTunnel = 1,                   // the only upstream connection type
 } eEIBConnection;
-
-typedef enum _eLogType {
-    logTypeNone,
-    logTypeUDP,
-    logTypeSyslog,
-    logTypeFile,
-    logTypeRing,
-} eLogType;
 
 typedef struct {
     char            *system_name;
     char            *hostname;
     uint32_t        ip;
     uint8_t         eibConnectionType:4;
-    uint8_t         daemon:1;
     uint8_t         tunnelmode;                 // monitor or not
     char            *eibConnectionParam;
     uint32_t        eibServerIP;
     uint16_t        eibServerPort;
-    uint8_t         log_type;
     unsigned int    log_level;
     char            *log_dest;
-    unsigned int    ring_level;
-    int             ring_size;
     uint8_t         servers;
     uint32_t        eib_ip;
     uint16_t        eib_port;
-    char            *pidfile;
-    uid_t           user;
-    gid_t           group;
     int             dump;
 } sConfig;
 

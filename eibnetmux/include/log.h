@@ -39,9 +39,6 @@ enum {
     zlogLevelDebug      =  128,
     zlogLevelTrace      =  256,
     zlogLevelCustom0    =  512,     /* TRS - trace server */
-    zlogLevelCustom1    = 1024,     /* TRT - trace socket server */
-    zlogLevelCustom2    = 2048,     /* TRE - trace eibd server */
-    zlogLevelCustom3    = 4096,     /* MEM - memory */
 };
 
 
@@ -52,35 +49,11 @@ typedef enum _eLogMsgId {
     msgInitPth,
     msgInitThread,
     msgInitNetwork,
-    msgInitDaemon,
-    msgConfigRead,
-    msgConfigSection,
-    msgConfigSyntax,
-    msgConfigAddrType,
-    msgConfigAddress,
-    msgConfigMask,
-    msgConfigLineTooLong,
-    msgConfigLevelDup,
-    msgConfigLevelUndef,
-    msgConfigLevelInvalid,
-    msgConfigHashInvalid,
-    msgConfigDHMRead,
-    msgConfigDHM_MPI,
-    msgConfigSecurity,
-    msgConfigSecurityError,
-    msgConfigNoAuth,
-    msgSwitchPersonality,
-    msgPidFile,
     msgStartup,
     msgStartupEIBnetServer,
     msgStartupEIBClient,
-    msgStartupTCPServer,
-    msgStartupUnixServer,
-    msgStartupEIBDServer,
     msgShutdown,
     msgMemory,
-    msgEIBnetClientSuspend,
-    msgEIBnetClientActive,
     msgEIBnetClientNoAddress,
     msgEIBnetClientHeartbeat,
     msgEIBnetSourceIPFixed,
@@ -88,72 +61,13 @@ typedef enum _eLogMsgId {
     msgEIBnetSocket,
     msgEIBnetTunnelEstablished,
     msgEIBnetLoopbackEstablished,
-    msgEIBnetBadServer,
-    msgEIBnetNoClientConnection,
     msgEIBnetNoMCast,
     msgEIBnetBadType,
     msgEIBnetTypeBlocked,
-    msgEIBnetMonitorActive,
     msgIpAddress,
     msgFrameSent,
     msgFrameReceived,
-    msgSocketNoneAvailable,
-    msgSocketInitError,
-    msgSocketThreadTwice,
-    msgSocketConnection,
-    msgSocketEstablished,
-    msgSocketConnectionClosed,
-    msgSocketConnectionError,
-    msgSocketBadPacket,
-    msgSocketBadCommand,
-    msgSocketUnexpectedClose,
-    msgSocketNoData,
-    msgSocketSendAborted,
-    msgSocketCommand,
-    msgSocketIdentifier,
-    msgSocketAuthenticate,
-    msgSocketUnauthorised,
-    msgSocketAuthNoUser,
-    msgSocketDHMinit,
-    msgSocketDHMFailure,
-    msgSocketBadParam,
-    msgSocketReadData,
-    msgSocketResult,
-    msgSocketRequestHeader,
-    msgSocketStatusInfo,
-    msgSocketForward,
-    msgEIBDNoneAvailable,
-    msgEIBDThreadTwice,
-    msgEIBDSendAborted,
-    msgEIBDRequestHeader,
-    msgEIBDReset,
-    msgEIBDConGroupMon,
-    msgEIBDConGroup,
-    msgEIBDConBroadcast,
-    msgEIBDConMonitor,
-    msgEIBDNotImplemented,
-    msgEIBDBadCommand,
-    msgEIBDBadPacket,
-    msgEIBDResponse,
-    msgTCPNoListener,
-    msgTCPConnection,
-    msgUnixFileExists,
-    msgUnixNoListener,
-    msgUnixConnection,
-    msgSecurityBlock,
-    msgInternalQueue,
     msgTransportConnection,
-    msgSecurityNoRule,
-    msgSecurityClosed,
-    msgConfigNoSecurityFile,
-    msgSecurityBlockUnix,
-    msgSecurityNoRuleUnix,
-    msgSecurityMaxAuth,
-    msgSecurityRights,
-    msgSecurityDevMgmt,
-    msgSecurityDevMgmtClosed,
-    msgSocketConnectionUnix,
-    msgSecurityMgmtRefused,
 } eLogMsgId;
 
 
@@ -163,9 +77,7 @@ typedef enum _eLogMsgId {
 extern void         *logModuleMain;
 extern void         *logModuleConfig;
 extern void         *logModuleEIBnetClient;
-extern void         *logModuleEIBDServer;
 extern void         *logModuleEIBnetServer;
-extern void         *logModuleSocketServer;
 
 
 /*
@@ -173,12 +85,9 @@ extern void         *logModuleSocketServer;
  */
 extern char         *logInit( void );
 extern void         logSetLevel( unsigned int level );
-extern void         logSetRingLevel( unsigned int level );
-extern char         *logSetDest( char *destination, int ringsize );
+extern char         *logSetDest( char *destination );
 extern unsigned int logGetLevel( void );
-extern unsigned int logGetRingLevel( void );
 extern void         log_message( void *l, unsigned int level, int msgid, ... );
-extern void         logDump( void *l );
 extern const char   *logGetName( void *l );
 
 
@@ -195,9 +104,6 @@ extern const char   *logGetName( void *l );
 #define logFatal(l,...)         log_message( l, zlogLevelFatal, __VA_ARGS__ )
 #define logTraceClient(l,...)   log_message( l, zlogLevelTrace, __VA_ARGS__ )
 #define logTraceServer(l,...)   log_message( l, zlogLevelCustom0, __VA_ARGS__ )
-#define logTraceSocket(l,...)   log_message( l, zlogLevelCustom1, __VA_ARGS__ )
-#define logTraceEIBD(l,...)     log_message( l, zlogLevelCustom2, __VA_ARGS__ )
-#define logMemory(l,...)        
 #define logDebug(l,...)         log_message( l, zlogLevelDebug, -1, __VA_ARGS__ )
 
 #endif /*LOG_H_*/

@@ -26,152 +26,17 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
-#include <ctype.h>
 #include <arpa/inet.h>
 
 #include "include/pthcompat.h"
 
 #include "eibnetmux.h"
 #include "include/log.h"
-#include "include/util_private.h"
 
 
 /*
  * memory management
  */
-#ifdef WITH_MEMORY
-static sMemoryBlock     *memblockHead = NULL;
-static sMemoryBlock     *memblockTail = NULL;
-
-void *allocMemory( void *module, size_t size, char *description )
-{
-    char            *ptr;
-    sMemoryBlock    *block;
-    
-    block = malloc( size + sizeof( sMemoryBlock ));
-    if( block == NULL ) {
-        logFatal( module, msgMemory );
-        Shutdown();
-    }
-    
-    // init control block
-    block->module = module;
-    block->size = size;
-    strncpy( block->description, description, sizeof( block->description ) -1 );
-    block->description[15] = '\0';
-    gettimeofday( &block->timestamp, NULL );
-    strcpy( block->magic, BLOCK_MAGIC );
-    block->next = NULL;
-    if( memblockHead == NULL ) {
-        memblockHead = block;
-        block->prev = NULL;
-    } else {
-        block->prev = memblockTail;
-        memblockTail->next = block;
-    }
-    memblockTail = block;
-    
-    // get pointer to data area
-    ptr = (char *)block;
-    ptr += sizeof( sMemoryBlock );
-    logMemory( module, "Alloc: %08x / %d bytes", ptr, size );
-    return( (void *)ptr );
-}
-
-void *reallocMemory( void *module, void *org, size_t size )
-{
-    char            *ptr;
-    sMemoryBlock    *block;
-    
-    ptr = (char *)org;
-    ptr -= sizeof( sMemoryBlock );
-    block = (sMemoryBlock *)ptr;
-    
-    block = realloc( block, size + sizeof( sMemoryBlock ));
-    if( block == NULL ) {
-        logFatal( module, msgMemory );
-        Shutdown();
-    }
-    
-    // init control block
-    block->size = size;
-    gettimeofday( &block->timestamp, NULL );
-    
-    // get pointer to data area
-    ptr = (char *)block;
-    ptr += sizeof( sMemoryBlock );
-    logMemory( module, "Re-alloc: %08x / %d bytes", ptr, size );
-    return( (void *)ptr );
-}
-
-
-void freeMemory( void *module, void *mem )
-{
-    sMemoryBlock    *block;
-    sMemoryBlock    *nextEntry;
-    char            *ptr;
-    
-    // get pointer to memory block
-    ptr = (char *)mem;
-    ptr -= sizeof( sMemoryBlock );
-    block = (sMemoryBlock *)ptr;
-    
-    if( strcmp( block->magic, BLOCK_MAGIC ) != 0 ) {
-        /*
-         * could be buffer-overflow but most probably was allocated by a system library
-         */
-        logMemory( logModuleMain, "Free @ %08x", mem );
-        free( mem );
-        return;
-    }
-    if( module == NULL ) {
-        module = block->module;
-    }
-    
-    if( block->next != NULL ) {
-        block->next->prev = block->prev;
-        nextEntry = block->next;
-    } else {
-        memblockTail = block->prev;
-    }
-    if( block->prev != NULL ) {
-        block->prev->next = block->next;
-    } else {
-        memblockHead = block->next;
-    }
-    if( memblockHead == NULL ) {
-        memblockTail = NULL;
-    }
-    
-    logMemory( module, "Free: %08x / %d bytes - %s", mem, block->size, block->description );
-    free( block );
-}
-
-
-void dumpMemory( void *module )
-{
-    sMemoryBlock    *block;
-    char            *ptr;
-    struct tm       *ltime;
-    
-    logMemory( module, "Allocted and not yet freed memory blocks\n" );
-    for( block = memblockHead; block != NULL; block = block->next ) {
-        // get pointer to memory block
-        ptr = (char *)block;
-        ptr += sizeof( sMemoryBlock );
-        
-        // get timestamp
-        ltime = localtime( &(block->timestamp.tv_sec) );
-        
-        logMemory( module, "  0x%0*lx / %4d bytes @ %6d/%02d/%02d %02d:%02d:%02d.%03d - %s @ %s",
-                   sizeof( ptr ) *2, ptr, (int)block->size,
-                   ltime->tm_year + 1900, ltime->tm_mon +1, ltime->tm_mday, ltime->tm_hour, ltime->tm_min, ltime->tm_sec,
-                   (int)block->timestamp.tv_usec / 1000, block->description, logGetName( block->module ));
-    }
-}
-
-#define free(x) freeMemory( NULL, x )
-#else
 void *allocMemory( void *module, size_t size, char *description )
 {
     void    *ptr;
@@ -195,7 +60,6 @@ void *reallocMemory( void *module, void *org, size_t size )
     }
     return( ptr );
 }
-#endif
 
 
 /*
@@ -245,121 +109,9 @@ char *ip_addr( uint32_t ip, char *buf )
     return( buf );
 }
 
-char *knx_group( void *module, uint16_t knxaddress )
-{
-    char   *buf;
-    
-    knxaddress = ntohs( knxaddress );
-    buf = allocMemory( module, 10, "knx_group" );
-    sprintf( buf, "%d/%d/%d", (knxaddress >> 11) & 0x0f, (knxaddress >> 8) & 0x07, knxaddress & 0xff );
-    return( buf );
-}
-
-char *knx_physical( void *module, uint16_t knxaddress )
-{
-    char   *buf;
-    
-    knxaddress = ntohs( knxaddress );
-    buf = allocMemory( module, 10, "knx_physical" );
-    sprintf( buf, "%d.%d.%d", (knxaddress >> 12) & 0x0f, (knxaddress >> 8) & 0x0f, knxaddress & 0xff );
-    return( buf );
-}
-
-/*!
- * \brief Append 1-4 bytes to end of buffer
- * 
- * \long Be careful with conversions for low- and big-endian systems
- * If we're called with a 16-bit value, for example 1279:
- *      16-bit: 1279
- *      low-endian: ff 04
- *      big-endian: 04 ff
- *      network:    04 ff
- * 
- *      32-bit conversion (because parameter is 32-bit):
- *      low-endian: 04 ff 00 00
- *      big-endian: 00 00 04 ff
- *
- * \param       index                   start position in buffer where bytes go
- * \param       buf                     pointer to start of buffer (where index = 0)
- * \param       size                    number of bytes to append
- * \param       value                   bytes to append, numeric value
- * 
- * \return                              start position in buffer where next byte goes
- */
-uint16_t AppendBytes( uint16_t index, char *buf, uint16_t size, uint32_t value )
-{
-#if __BYTE_ORDER == __BIG_ENDIAN
-    unsigned char   *ptr;
-    
-    ptr = (unsigned char *)&value;
-    if( size == 1 ) ptr += 3;
-    if( size == 2 ) ptr += 2;
-    memcpy( &buf[index], ptr, size );
-#else
-    memcpy( &buf[index], &value, size );
-#endif
-    return( index + size );
-}
 
 
-/*!
- * \brief Round a double to the closest full integer value
- *
- * As I could get neither calls to round, rint, nor to nearbyint to compile correctly,
- * here's a quick rounding function.
- * It works correctly for positive and negative values.
- * It (ab)uses a trick where conversion of a double to an integer just drops the decimals.
- *
- * \param       real                    real number
- *
- * \return                              number rounded to closest integer
- */
-int round_double( double real )
-{
-    return( (real < 0) ? real -0.5 : real + 0.5 );
-}
 
-
-/*!
- * \brief Get minimum
- * 
- * \param       v1                      first value
- * \param       v2                      second value
- * 
- * \return                              lower value of p1 and p2
- */
-uint16_t min16( uint16_t v1, uint16_t v2 )
-{
-    return( (v1 <= v2) ? v1 : v2 );
-}
-
-
-/*
-void     *mempcpy( void *dest, void *source, uint16_t len )
-{
-        memcpy( dest, source, len );
-        return( dest + len );
-}
-*/
-
-
-/*!
- * \brief convert from hex ascii to integer
- *
- * \param       c                       hex ascii character
- * \param       r                       pointer to buffer receiving converted result
- *
- * \return                              0: ok, -1: invalid character
- */
-int fromHex( unsigned char c, unsigned char *r )
-{
-    c = tolower( c );
-    if( !isxdigit( c )) {
-        return( -1 );
-    }
-    *r = (isalpha( c )) ? (c - 'a' + 10) : (c - '0');
-    return( 0 );
-}
 
 
 /*!

@@ -32,21 +32,8 @@
 #include <time.h>
 #include <signal.h>
 #include <arpa/inet.h>
-#include <pwd.h>
-#include <grp.h>
 
 #include "include/pthcompat.h"
-
-#ifdef WITH_MEMORY
-#ifndef  __UCLIBC__
-#include <mcheck.h>
-#endif
-#endif
-#include <mcheck.h>
-
-#ifdef WITH_AUTHENTICATION
-#include <polarssl/bignum.h>
-#endif
 
 #include "eibnetmux.h"
 #include "include/log.h"
@@ -68,56 +55,44 @@ time_t                   startupTime;
 
 
 /*
- * local functions
- */
-static void             mainDumpThreadState( void );
-
-
-/*
- * eibnetmux - main()
+ * main()
  * 
- * start all required threads
- *      - eibnet/ip client
- *      - eibnet/ip server
- * then wait on message port for shutdown command
+ * start the EIBnet/IP client (tunnel to the KNX IP interface) and the EIBnet/IP server (for openHAB, ETS, ...),
+ * then wait for SIGINT/SIGTERM and shut down cleanly (the tunnel is disconnected)
+ * runs in the foreground: start it from systemd (Type=simple), which also takes care of user and logging
  */
 int main(int argc, char **argv )
 {
-    FILE            *fp;
     pth_attr_t      thread_attr;
     sigset_t        signal_set;
     int             signal_id;
     int             loop;
-    int             errcode;
     char            *errmsg;
-    
-#ifdef WITH_MEMORY
-    void            *dynmem;
-#ifndef  __UCLIBC__
-    mcheck_pedantic( NULL );
-    mtrace();
-#endif
-#endif
     
     runMode = runStartup;
             
-    /*
-     * catch interrupt signals and shutdown cleanly
-     */
     for( loop = 0; loop < shutdownEntries; loop++ ) {
         callbacks[loop].flag = 0;
     }
-    // signal( SIGINT, AbortSignalHandler );    // catch SIGINT (abort) to clean up
     
     if( ConfigLoad( argc, argv ) != 0 ) {
         Usage( stderr, argv[0] );
         exit( -1 );
     }
     
+    if( config.dump == TRUE ) {
+        printf( "eibnetmux configuration\n" );
+        printf( "  KNX IP interface:  %s:%d\n", config.eibConnectionParam, ntohs( config.eibServerPort ));
+        printf( "  KNXnet/IP server:  %s:%d\n", ip_addr( config.eib_ip, NULL ), config.eib_port );
+        printf( "  own address (-A):  %s\n", (config.ip != 0) ? ip_addr( config.ip, NULL ) : "from routing table" );
+        printf( "  log level:         %d\n", config.log_level );
+        printf( "  log destination:   %s\n", config.log_dest );
+        exit( 0 );
+    }
+    
     // initialize logger
     logSetLevel( config.log_level );
-    logSetRingLevel( config.ring_level );
-    if( (errmsg = logSetDest( config.log_dest, config.ring_size )) != NULL ) {
+    if( (errmsg = logSetDest( config.log_dest )) != NULL ) {
         fprintf( stderr, "Unable to setup logging - aborting: %s: %s\n", errmsg, config.log_dest );
         exit( -1 );
     }
@@ -132,30 +107,6 @@ int main(int argc, char **argv )
     }
     tid_main = pth_self();
 
-    if( config.dump == TRUE ) {
-        printf( "eibnetmux config dump\n" );
-        printf( "  target eibnet/ip server: %s\n", (config.eibConnectionParam != NULL) ? config.eibConnectionParam : "none - running in testmode" );
-        printf( "  services:\n" );
-        if( config.servers & SERVER_EIBNET ) {
-            printf( "    eibnet/ip: yes [%d]\n", config.eib_port );
-        } else {
-            printf( "    eibnet/ip: no\n" );
-        }
-        
-        printf( "  logging:\n" );
-        printf( "    level: %d\n", config.log_level );
-        printf( "     ring: %d\n", config.ring_level );
-        printf( "     size: %d\n", config.ring_size );
-        printf( "     dest: %s\n", config.log_dest );
-        
-        printf( "  mode:\n" );
-        printf( "    daemon:   %s\n", config.daemon ? "yes" : "no" );
-        printf( "    user id:  %d\n", config.user );
-        printf( "    group id: %d\n", config.group );
-        
-        exit( 0 );
-    }
-    
     if( init_network() != 0 ) {
         logFatal( THIS_MODULE, msgInitNetwork );
         exit( -1 );
@@ -163,69 +114,15 @@ int main(int argc, char **argv )
     
     /* block signals */
     pth_sigmask( SIG_SETMASK, NULL, &signal_set);
-    sigaddset( &signal_set, SIGUSR1 );
-    sigaddset( &signal_set, SIGUSR2 );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGPIPE );
     pth_sigmask( SIG_SETMASK, &signal_set, NULL );
     signal( SIGPIPE, SIG_IGN );
-    signal( SIGHUP, SIG_IGN );          // nothing to reload (the security file was removed in eibnetmux_light)
+    signal( SIGHUP, SIG_IGN );          // nothing to reload
     signal( SIGUSR1, SIG_IGN );
+    signal( SIGUSR2, SIG_IGN );
     
-    // detach and run as system daemon
-    // - must happen before pid file is written as this will create a new process
-    // - unfortunately, it redirects stdout/stderr to /dev/null if successful
-    // - which means, we won't get any notification in case of an error
-    if( config.daemon == true ) {
-        if( daemon( TRUE, 0 ) != 0 ) {
-            logFatal( THIS_MODULE, msgInitDaemon, strerror( errno  ));
-            exit( -2 );
-        }
-    }
-
-    // write pid file
-    if( config.pidfile != NULL ) {
-        fp = fopen( config.pidfile, "w" );
-        if( fp != NULL ) {
-            fprintf( fp, "%d\n", getpid() );
-            fclose( fp );
-        } else {
-            logWarning( THIS_MODULE, msgPidFile, config.pidfile, strerror( errno  ));
-        }
-    }
-    
-    // switch personality
-    // - must happen after pid file is written
-    //   as user may not have write rights
-    if( config.group != 0 ) {
-        if( setgid( config.group ) != 0 ) {
-            struct group    *grp_entry;
-            char            *groupname;
-            errcode = errno;
-            setgrent();
-            grp_entry = getgrgid( config.group );
-            groupname = (grp_entry != NULL) ? grp_entry->gr_name : "<unknown>";
-            endgrent();
-            logFatal( THIS_MODULE, msgSwitchPersonality, "group", groupname, strerror( errcode  ));
-            exit( -2 );
-        }
-    }
-    
-    if( config.user != 0 ) {
-        if( setuid( config.user ) != 0 ) {
-            struct passwd   *pwd_entry;
-            char            *username;
-            errcode = errno;
-            setpwent();
-            pwd_entry = getpwuid( config.user );
-            username = (pwd_entry != NULL) ? pwd_entry->pw_name : "<unknown>";
-            endpwent();
-            logFatal( THIS_MODULE, msgSwitchPersonality, "user", username, strerror( errcode  ));
-            exit( -2 );
-        }
-    }
-    
-    logInfo( THIS_MODULE, msgStartup, VERSION );
+    logInfo( THIS_MODULE, msgStartup, PROGRAM_NAME, VERSION );
     logVerbose( THIS_MODULE, msgIpAddress, ip_addr( MyIpAddress, NULL ));
     
     // initialise
@@ -233,41 +130,31 @@ int main(int argc, char **argv )
         eibNetClearConnection( &eibcon[loop], 1 );
     }
     
-    queueInit();
+    queueInit();        // also sets up one wake-up condition per forwarder thread (2.0.10)
     
     runMode = runNormal;
     startupTime = time( NULL );
     
     /*
-     * forwarder wake-ups: one condition per forwarder thread, set up by queueInit() (2.0.10)
-     */
-    
-    /*
-     * setup thread attributes
+     * startup client & server threads
      */
     thread_attr = pth_attr_new();
     pth_attr_set( thread_attr, PTH_ATTR_JOINABLE, FALSE );
-    
-    /*
-     * startup client & server threads
-     */
     pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetClient" );
     if( pth_spawn( thread_attr, EIBnetClient, NULL ) == NULL ) {
         logFatal( THIS_MODULE, msgInitThread, "EIBnetClient" );
         exit( -2 );
     }
-    if( config.servers & SERVER_EIBNET ) {
-        pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetServer" );
-        if( pth_spawn( thread_attr, EIBnetServer, NULL ) == NULL ) {
-            logFatal( THIS_MODULE, msgInitThread, "EIBnetServer" );
-            exit( -2 );
-        }
+    pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBnetServer" );
+    if( pth_spawn( thread_attr, EIBnetServer, NULL ) == NULL ) {
+        logFatal( THIS_MODULE, msgInitThread, "EIBnetServer" );
+        exit( -2 );
     }
     pth_attr_destroy( thread_attr );
     
     /*
      * this is the main thread, responsible to terminate the threading library pth
-     * if user sends INT signal or a fatal error happens
+     * if user sends INT or TERM signal or a fatal error happens
      * this thread is signalled
      * until then, block on pth_sigwait()
      * our priority is raised first, so we get called immediately after signal is posted
@@ -278,35 +165,10 @@ int main(int argc, char **argv )
     sigemptyset( &signal_set );
     sigaddset( &signal_set, SIGINT );
     sigaddset( &signal_set, SIGTERM );
-    sigaddset( &signal_set, SIGUSR2 );
     pth_sigmask( SIG_UNBLOCK, &signal_set, NULL );
-    logDebug( THIS_MODULE, "Waiting for signals: shutdown (SIGINT, SIGTERM) or dump debug log (SIGUSR2)" );
-#ifdef WITH_MEMORY
-    dynmem = sbrk( 0 );
-    logDebug( THIS_MODULE, "dynmem = 0x%0*lx", sizeof( dynmem ) *2, dynmem );
-#endif
-    while( 1 ) {
-        pth_sigwait( &signal_set, &signal_id );
-#ifdef WITH_MEMORY
-        dynmem = sbrk( 0 );
-        logDebug( THIS_MODULE, "dynmem = 0x%0*lx", sizeof( dynmem ) *2, dynmem );
-#endif
-        if( signal_id == SIGUSR2 ) {
-            mainDumpThreadState();
-            logDump( THIS_MODULE );
-#ifdef WITH_MEMORY
-            dumpMemory( THIS_MODULE );
-            logDump( THIS_MODULE );
-            dynmem = sbrk( 0 );
-            logDebug( THIS_MODULE, "dynmem = 0x%0*lx", sizeof( dynmem ) *2, dynmem );
-#endif
-    
-        } else {
-            // shutdown
-            logDebug( THIS_MODULE, "Shutdown signal received" );
-            break;
-        }
-    }
+    logDebug( THIS_MODULE, "Waiting for signals: shutdown (SIGINT, SIGTERM)" );
+    pth_sigwait( &signal_set, &signal_id );
+    logDebug( THIS_MODULE, "Shutdown signal %d received", signal_id );
     
     /*
      * clean up
@@ -318,31 +180,8 @@ int main(int argc, char **argv )
         }
     }
     configRelease();
-
-#ifdef WITH_MEMORY
-    dumpMemory( THIS_MODULE );
-    logDump( THIS_MODULE );
-#endif
     
     pth_kill();
     logInfo( THIS_MODULE, msgShutdown );
     return( 0 );
 }
-
-
-/*!
- * \brief dump pth thread state
- */
-static void mainDumpThreadState( void )
-{
-    FILE    *fp;
-    char    *dumpfile = "./pth_state.dmp";
-    
-    logDebug( THIS_MODULE, "pth: # of threads = %ld", pth_ctrl( PTH_CTRL_GETTHREADS ));
-    logDebug( THIS_MODULE, "pth thread state dumped to '%s'", dumpfile );
-    if( (fp = fopen( dumpfile, "w" )) != NULL ) {
-        pth_ctrl( PTH_CTRL_DUMPSTATE, fp );
-        fclose( fp );
-    }
-}
-
