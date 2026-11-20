@@ -264,7 +264,7 @@ static void clientDisconnect( char *reason )
     
     // in loopback mode, don't disconnect as server has been downed already
     if( clientcon[0].loopback != loopbackOn ) {
-        length = sizeof( EIBNETIP_HEADER ) + sizeof( EIBNETIP_DISCONNECT_REQUEST );
+        length = sizeof( EIBNETIP_DISCONNECT_REQUEST );        // eibNetIpSendControl() adds the header
         request = allocMemory( THIS_MODULE, length, "Disconnect req" );
         
         // prepare packet

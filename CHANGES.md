@@ -33,10 +33,16 @@ Fixed:
 - A receive buffer leaked for every TUNNELLING_REQUEST on a server tunnel channel whose cEMI message is neither
   L_Data.req nor L_Data.ind (for example M_PropRead.req from ETS): about 80 bytes per frame. The buffer is now
   reused. `test/leak_check.sh` sends 10000 such frames and checks that the RSS stays flat.
+- DISCONNECT_REQUEST was 6 bytes too long (22 instead of 16; the header was counted twice), both to the KNX IP
+  interface at shutdown and to the clients when the server shuts down. KNX IP interfaces ignore such a request,
+  so the tunnel stayed allocated in the interface until its 120 s timeout; with all its tunnels in use a quick
+  restart got E_NO_MORE_CONNECTIONS (status 0x24) for up to two minutes. Inherited from eibnetmux 2.0.3; found
+  during the first deployment. `test/fake_knx_gateway.py` now ignores a DISCONNECT_REQUEST of the wrong length,
+  and `test/shutdown_check.sh` checks both directions.
 - The connection id roll-over (after 2^32 connections) no longer uses a broken helper.
 
 Tests: `test/light_suite.sh` (also `make test`), `test/reconnect_test.sh`, `test/leak_check.sh`,
-`test/dib_probe.py`; `test/options_check.sh` rewritten for the new options.
+`test/dib_probe.py`, `test/shutdown_check.sh`; `test/options_check.sh` rewritten for the new options.
 
 # eibnetmux fork history (2.0.4 - 2.0.13)
 

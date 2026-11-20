@@ -82,7 +82,10 @@ while True:
         log('CONNECTIONSTATE_REQUEST ch=%d len=%d' % (body[0], len(pkt)))
         s.sendto(hdr(0x0208, bytes([body[0], 0])), ep(body[2:10], addr))
     elif svc == 0x0209:
-        log('DISCONNECT_REQUEST'); s.sendto(hdr(0x020A, bytes([body[0], 0])), ep(body[2:10], addr))
+        # like a real KNX IP interface: a DISCONNECT_REQUEST of the wrong length (not 16 bytes) is ignored
+        if len(pkt) != 16 or struct.unpack('>H', pkt[4:6])[0] != len(pkt):
+            log('DISCONNECT_REQUEST ignored: wrong length %d (must be 16)' % len(pkt)); continue
+        log('DISCONNECT_REQUEST ok ch=%d' % body[0]); s.sendto(hdr(0x020A, bytes([body[0], 0])), ep(body[2:10], addr))
     elif svc == 0x0420:
         seq = body[2]; cemi = body[4:]
         s.sendto(hdr(0x0421, bytes([4, CH, seq, 0])), data_ep or addr)

@@ -87,7 +87,7 @@ static void serverShutdown( void )
     if( tid_fwdserver != 0 ) pth_abort( tid_fwdserver );    // !!! maybe should use pth_cancel and set cancellation points in forwarder
     if( tid_receiver != 0 ) pth_abort( tid_receiver );
 
-    length = sizeof( EIBNETIP_HEADER ) + sizeof( EIBNETIP_DISCONNECT_REQUEST );
+    length = sizeof( EIBNETIP_DISCONNECT_REQUEST );            // eibNetIpSendControl() adds the header
     request = allocMemory( THIS_MODULE, length, "Disconnect request" );
 
     // prepare packet

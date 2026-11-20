@@ -19,7 +19,7 @@ echo "gateway saw: $(grep -c CONNECT_REQUEST $D/gw2.log) CONNECT_REQUEST at $(gr
 python3 $T/knx_probe.py $EP || FAIL=1
 echo "=== 4. SIGTERM"; kill -TERM $M; for k in 1 2 3 4 5; do kill -0 $M 2>/dev/null || break; sleep 1; done
 kill -0 $M 2>/dev/null && { echo "FAIL: no clean exit"; kill -9 $M; FAIL=1; } || echo "ok: exited on SIGTERM"
-sleep 0.5; grep -q DISCONNECT_REQUEST $D/gw2.log && echo "ok: gateway got DISCONNECT_REQUEST" || { echo "FAIL: no DISCONNECT_REQUEST at the gateway"; FAIL=1; }
+sleep 0.5; grep -q "DISCONNECT_REQUEST ok" $D/gw2.log && echo "ok: gateway got a valid DISCONNECT_REQUEST" || { echo "FAIL: no valid DISCONNECT_REQUEST at the gateway: $(grep DISCONNECT $D/gw2.log)"; FAIL=1; }
 kill $G 2>/dev/null
 echo "--- eibnetmux log"; cut -d' ' -f1,2,4- $D/enmx.log | grep -v " DBG " | head -30
 echo "RESULT: $([ $FAIL = 0 ] && echo PASS || echo FAIL)"

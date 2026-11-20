@@ -131,7 +131,8 @@ with a simulated device 1.1.10.
 - `test/light_suite.sh <binary>` (`make test`): ETS-like + openHAB-like + vanishing client (`eibserver_test.sh`,
   also in NAT mode), transport connection ownership, channel owner, device management, sequence counters
   (`run_tc.sh`), forwarding latency (`run_lat.sh`), HPAI addresses (`address_check.sh`), command line
-  (`options_check.sh`), memory (`leak_check.sh`) and the DIB friendly name (`dib_probe.py`).
+  (`options_check.sh`), memory (`leak_check.sh`), the DIB friendly name (`dib_check.sh`) and the
+  DISCONNECT_REQUEST at shutdown (`shutdown_check.sh`).
 - `test/reconnect_test.sh <binary>`: the KNX IP interface goes away and comes back (about 4 minutes).
 - `test/ratelimit_check.py <port>`: warning rate limit (61 s).
 - `test/knx_probe.py <port> [host]`, `test/dib_probe.py <port> [host]`: one-shot checks against a running
@@ -148,6 +149,8 @@ First release of eibnetmux_light, based on the eibnetmux 2.0.13 fork.
   destination `stderr`.
 - Fixed: a buffer leaked for every tunnelling request that is acknowledged but not forwarded (for example
   M_PropRead.req from ETS on a tunnel channel).
+- Fixed: DISCONNECT_REQUEST had the wrong length, so KNX IP interfaces ignored it and kept the tunnel for up to
+  120 s after a restart (inherited from eibnetmux 2.0.3).
 - Name and version in `-V`, `-Q`, the start-up/shutdown log lines and the KNXnet/IP friendly name.
 - Plain Makefile, new README, man page `eibnetmux_light(8)` and systemd unit.
 
