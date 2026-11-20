@@ -32,9 +32,6 @@
 /*
  * function declarations
  */
-// main.c
-extern char     *eibnetmuxStatus( void );
-
 // config.c
 extern int      ConfigLoad( int argc, char **argv );
 extern void     configRelease( void );
@@ -70,27 +67,17 @@ extern uint32_t getConnectionId( void *logger );
 extern int      readFromSocket( void *logger, int sock, int clientid, void *ptr, uint16_t bytes, uint16_t maxbytes, unsigned int timeout );
 
 // server.c
-extern char     *EIBnetServerStatus( void );
 extern void     *EIBnetServer( void *arg );
 extern void     EIBnetServerSecurityReload( void );
 
 // client.c
-extern char     *EIBnetClientStatus( void );
 extern void     EIBnetClientSwitchConnectionType( uint8_t type );
-extern void     EIBnetClientSetState( uint8_t newstate );
 extern void     *EIBnetClient( void *arg );
 extern int      EIBnetClientGetConnectionById( uint8_t channelid );
 
 // eibnetip.c
 extern int      eibGetUsedIds( void *system, uint32_t **array, int entries );
-extern int      eibNetCloseConnection( uint32_t connectionid );
 extern unsigned char *eibNetModifyRequest( void *, unsigned char *buf, uint16_t len, uint8_t type );
-
-// socketserver.c
-extern void     *SocketTCP( void *arg );
-extern void     *SocketUnix( void *arg );
-extern int      socketGetUsedIds( void *system, uint32_t **array, int entries );
-extern void     SocketSecurityReload( void );
 
 // eibdserver.c
 extern int      eibdGetUsedIds( void *system, uint32_t **array, int entries );
@@ -107,7 +94,6 @@ extern sConfig                  config;
 extern uint32_t                 MyIpAddress;
 extern sShutdownHandlers        callbacks[shutdownEntries];
 extern pth_t                    tid_main;
-extern pth_mutex_t              mtxSocketForwarder;
 extern time_t                   startupTime;
 
 

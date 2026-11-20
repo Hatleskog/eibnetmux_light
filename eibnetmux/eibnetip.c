@@ -1589,23 +1589,6 @@ int eibGetUsedIds( void *system, uint32_t **array, int entries )
 }
 
 
-/**
- * Close connection with connection id
- */
-int eibNetCloseConnection( uint32_t connectionid )
-{
-    int                     loop;
-    
-    for( loop = 1; loop <= EIBNETIP_MAXCONNECTIONS; loop++ ) {
-        if( eibcon[loop].channelid != 0 && eibcon[loop].connectionid == connectionid ) {
-            eibNetClearConnection( &eibcon[loop], 0 );
-            return( 0 );
-        }
-    }
-    
-    return( -1 );
-}
-
 
 /*!
  * \brief convert request to different type

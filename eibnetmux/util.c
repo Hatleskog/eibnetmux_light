@@ -434,8 +434,7 @@ uint32_t getConnectionId( void *module )
     // first, create a sorted list of used ids greater than the last free one
     entries = 0;
     sorted = NULL;
-    entries = socketGetUsedIds( module, &sorted, 0 );
-    entries = eibGetUsedIds( module, &sorted, entries );
+    entries = eibGetUsedIds( module, &sorted, 0 );
     entries = eibdGetUsedIds( module, &sorted, entries );
     if( entries == 0 ) {
         if( sorted != NULL ) free( sorted );
@@ -523,11 +522,7 @@ int readFromSocket( void *module, int sock, int connid, void *ptr, uint16_t byte
     
     if( bytes_read > 0 ) {
         buf = (unsigned char *)hexdump( module, ptr, bytes_read );
-        if( module == logModuleSocketServer ) {
-            logTraceSocket( module, msgSocketReadData, connid, bytes_read, buf );
-        } else {
-            logTraceEIBD( module, msgSocketReadData, connid, bytes_read, buf );
-        }
+        logTraceEIBD( module, msgSocketReadData, connid, bytes_read, buf );
         free( buf );
     }
     

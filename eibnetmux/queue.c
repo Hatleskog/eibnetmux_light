@@ -421,15 +421,6 @@ static void queueAdd( void *module, unsigned char *buf, int len, eQueueType type
                 pending_eibnet &= ~(1 << originator);
             }
         }
-        if( config.servers & (SERVER_TCP | SERVER_UNIX) ) {
-            // either TCP or unix socket server is running
-            pending_channels |= queueModuleSocket;
-            
-            // exclude originator if required
-            if( type & queueTypeExcludeSocket ) {
-                exclude_socket = originator;
-            }
-        }
         if( config.servers & SERVER_EIBD ) {
             // eibd server is running
             pending_channels |= queueModuleEIBD;

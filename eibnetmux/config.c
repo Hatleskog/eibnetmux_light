@@ -94,7 +94,6 @@
 
 #include "eibnetmux.h"
 #include "include/log.h"
-#include "include/socketserver_private.h"
 #include "include/eibnetip_private.h"
 #include "include/eibdserver_private.h"
 
@@ -144,8 +143,6 @@ static void             configParseAuthorisation( sSecurityConfig *secConf, char
 static struct option option_list[] = {
     { "version",    0, NULL, 'V' },
     { "eib_server", 2, NULL, 's' },
-    { "tcp_server", 2, NULL, 't' },
-    { "unix_server",2, NULL, 'u' },
     { "eibd_server",2, NULL, 'e' },
     { "daemon",     0, NULL, 'd' },
     { "user",       1, NULL, 'i' },
@@ -157,7 +154,6 @@ static struct option option_list[] = {
     { "pidfile",    1, NULL, 'p' },
     { "security",   1, NULL, 'S' },
     { "address",    1, NULL, 'A' },
-    { "maxsocketclients", 1, NULL, 'c' },
     { "dump",       0, NULL, 'Q' },
     { "help",       0, NULL, 'h' },
     { 0, 0, 0, 0 },                         // must be last entry, marks end of array
@@ -330,10 +326,7 @@ void Usage( FILE *fp, char *progname )
                  "options (attach optional arguments: --eib_server=:3672, or -s:3672 without '='):\n"
                  "<client services>\n"
                  "  -s --eib_server[=[ip][:port]]        activate eibnet/ip server       default: no, 0.0.0.0:3671\n"
-                 "  -t --tcp_server[=[ip][:port]]        activate tcp server             default: no, 0.0.0.0:4390\n"
-                 "  -u --unix_server[=path]              activate unix socket server     default: no, /tmp/eibnetmux\n"
                  "  -e --eibd_server[=[ip][:port]]       activate eibd server (tcp)      default: no, 0.0.0.0:6720\n"
-                 "  -c --maxsocketclients=number         max. tcp + unix socket clients  default: 20\n"
                  "\n"
                  "<logging>\n"
                  "  -l --log_level=level                 set log level                   default: none\n"
@@ -378,7 +371,6 @@ int ConfigLoad( int argc, char **argv )
     gethostname( config.hostname, 64 );
     config.ip                 = 0;
     config.eib_ip             = INADDR_ANY;
-    config.tcp_ip             = INADDR_ANY;
     config.eibd_ip            = INADDR_ANY;
     config.eibConnectionType  = eibConEIBNetIPTunnel;
     config.tunnelmode         = 0;
@@ -392,7 +384,6 @@ int ConfigLoad( int argc, char **argv )
 #else
     config.ring_level         = zlogLevelDebug;
 #endif
-    config.unix_path          = NULL;
     config.pidfile            = NULL;
     config.user               = 0;
     config.group              = 0;
@@ -411,13 +402,12 @@ int ConfigLoad( int argc, char **argv )
     config.defaultAuthClient  = secAddrTypeAllow;
     config.auth_anonymous     = functionAuthorisations[0].mask;
     config.eibd_anonymous     = 0;
-    config.socketclients      = SOCKETS_MAX;
     config.eibdclients        = EIBDCLIENTS_MAX;
     config.dump               = FALSE;
     
     
     opterr = 0;
-    while( ( c = getopt_long( argc, argv, "Vs::t::u::e::p:di:g:l:L:r:R:c:S:A:Qh", option_list, NULL )) != -1 ) {
+    while( ( c = getopt_long( argc, argv, "Vs::e::p:di:g:l:L:r:R:S:A:Qh", option_list, NULL )) != -1 ) {
         switch( c ) {
             case 'V':
                 printf( "eibnetmux version %s", VERSION );
@@ -434,27 +424,12 @@ int ConfigLoad( int argc, char **argv )
                     return( -1 );
                 }
                 break;
-            case 't':
-                config.servers |= SERVER_TCP;
-                if( configParseIPPort( optarg, &config.tcp_ip, &config.tcp_port, SOCKET_TCP_PORT ) != 0 ) {
-                    fprintf( stderr, "Invalid IP address specified for -t\n" );
-                    return( -1 );
-                }
-                break;
-            case 'u':
-                if( config.unix_path != NULL ) free( config.unix_path );
-                config.servers |= SERVER_UNIX;
-                config.unix_path = strdup( (optarg != NULL) ? optarg : SOCKET_UNIX_PATH );
-                break;
             case 'e':
                 config.servers |= SERVER_EIBD;
                 if( configParseIPPort( optarg, &config.eibd_ip, &config.eibd_port, EIBD_TCP_PORT ) != 0 ) {
                     fprintf( stderr, "Invalid IP address specified for -e\n" );
                     return( -1 );
                 }
-                break;
-            case 'c':
-                config.socketclients = (optarg != NULL) ? atoi( optarg ) : SOCKETS_MAX;
                 break;
             case 'd':
                 config.daemon = true;
@@ -585,7 +560,6 @@ void configRelease( void )
     if( config.hostname != NULL ) free( config.hostname );
     if( config.eibConnectionParam != NULL ) free( config.eibConnectionParam );
     if( config.log_dest != NULL ) free( config.log_dest );
-    if( config.unix_path != NULL ) free( config.unix_path );
     if( config.pidfile != NULL ) free( config.pidfile );
     if( config.security_file != NULL ) free( config.security_file );
     if( config.secEIBnetip != NULL ) free( config.secEIBnetip );

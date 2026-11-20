@@ -79,7 +79,6 @@ static void             mainDumpThreadState( void );
  * start all required threads
  *      - eibnet/ip client
  *      - eibnet/ip server
- *      - socket server
  *      - eibd server
  * then wait on message port for shutdown command
  */
@@ -180,16 +179,6 @@ int main(int argc, char **argv )
             printf( "    eibnet/ip: yes [%d]\n", config.eib_port );
         } else {
             printf( "    eibnet/ip: no\n" );
-        }
-        if( config.servers & SERVER_TCP ) {
-            printf( "    tcp: yes [%d]\n", config.tcp_port );
-        } else {
-            printf( "    tcp: no\n" );
-        }
-        if( config.servers & SERVER_UNIX ) {
-            printf( "    named pipe: yes [%s]\n", config.unix_path );
-        } else {
-            printf( "    named pipe: no\n" );
         }
         
         printf( "  logging:\n" );
@@ -380,21 +369,6 @@ int main(int argc, char **argv )
             exit( -2 );
         }
     }
-    pth_mutex_init( &mtxSocketForwarder );
-    if( config.servers & SERVER_TCP ) {
-        pth_attr_set( thread_attr, PTH_ATTR_NAME, "TCPServer" );
-        if( pth_spawn( thread_attr, SocketTCP, NULL ) == NULL ) {
-            logFatal( THIS_MODULE, msgInitThread, "TCPServer" );
-            exit( -2 );
-        }
-    }
-    if( config.servers & SERVER_UNIX ) {
-        pth_attr_set( thread_attr, PTH_ATTR_NAME, "UnixServer" );
-        if( pth_spawn( thread_attr, SocketUnix, NULL ) == NULL ) {
-            logFatal( THIS_MODULE, msgInitThread, "UnixServer" );
-            exit( -2 );
-        }
-    }
     if( config.servers & SERVER_EIBD ) {
         pth_attr_set( thread_attr, PTH_ATTR_NAME, "EIBDServer" );
         if( pth_spawn( thread_attr, EIBDListener, NULL ) == NULL ) {
@@ -478,7 +452,6 @@ int main(int argc, char **argv )
                 logInfo( THIS_MODULE, msgConfigSecurity );
                 // 2.0.12: close existing connections that the new rules deny
                 EIBnetServerSecurityReload();
-                SocketSecurityReload();
                 EIBDSecurityReload();
             } else {
                 logCritical( THIS_MODULE, msgConfigSecurityError );
@@ -538,44 +511,3 @@ static void mainDumpThreadState( void )
     }
 }
 
-
-/*
- * eibnetmuxStatus
- * 
- * Return current top-level status:
- *      (length of structure)
- *      1: version major, version minor, log level, uptime, user id, group id, daemon mode
- *      2: version, log level, uptime, user id, group id, daemon mode
- */
-char *eibnetmuxStatus( void )
-{
-    char            *status;
-    char            *hdump;
-    uint16_t        tmp16;
-    uint16_t        idx;
-    uint8_t         namelength;
-    
-#define STATUS_MAIN_VERSION     2
-#define STATUS_MAIN_BASE_LENGTH   14
-    namelength = strlen( VERSION ) +1;
-    tmp16 = STATUS_MAIN_BASE_LENGTH + namelength;
-    status = allocMemory( THIS_MODULE, 2 + tmp16, "Status" );
-    idx = 0;
-    idx = AppendBytes( idx, status, sizeof( tmp16 ), tmp16 );   // used internally, indicates size of buffer
-    idx = AppendBytes( idx, status, sizeof( tmp16 ), htons( tmp16 ));
-    idx = AppendBytes( idx, status, 1, STATUS_MAIN_VERSION );
-    memcpy( &status[idx], VERSION, namelength );
-    idx += namelength;
-    idx = AppendBytes( idx, status, sizeof( uint16_t ), htons( logGetLevel() ));
-    idx = AppendBytes( idx, status, sizeof( uint32_t ), htonl( time( NULL ) - startupTime ));
-    // idx = AppendBytes( idx, status, sizeof( uint16_t ), htons( config.user ));
-    // idx = AppendBytes( idx, status, sizeof( uint16_t ), htons( config.group ));
-    idx = AppendBytes( idx, status, sizeof( uint16_t ), htons( getuid() ));
-    idx = AppendBytes( idx, status, sizeof( uint16_t ), htons( getgid() ));
-    idx = AppendBytes( idx, status, 1, config.daemon ? 1 : 0 );
-    
-    hdump = hexdump( THIS_MODULE, status +2, STATUS_MAIN_BASE_LENGTH + namelength );
-    logDebug( THIS_MODULE, "Top-level status: %s", hdump );
-    free( hdump );
-    return( status );
-}

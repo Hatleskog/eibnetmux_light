@@ -45,7 +45,6 @@
 #include "include/util.h"
 
 #include "include/eibnetip.h"
-#include "include/socketserver.h"
 
 /*
  * constants
@@ -55,8 +54,6 @@
 #define MP_SHUTDOWN             "shutdown"
 
 #define SERVER_EIBNET           1
-#define SERVER_TCP              2
-#define SERVER_UNIX             4
 #define SERVER_EIBD             8
 
 #define BUFSIZE_IPADDR          17
@@ -177,11 +174,8 @@ typedef struct {
     uint8_t         servers;
     uint32_t        eib_ip;
     uint16_t        eib_port;
-    uint32_t        tcp_ip;
-    uint16_t        tcp_port;
     uint32_t        eibd_ip;
     uint16_t        eibd_port;
-    char            *unix_path;
     char            *pidfile;
     uid_t           user;
     gid_t           group;
@@ -202,7 +196,6 @@ typedef struct {
     dhm_context     *dhm;
 #endif
     int             dump;
-    uint16_t        socketclients;
     uint16_t        eibdclients;
 } sConfig;
 
