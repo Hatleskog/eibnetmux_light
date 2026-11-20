@@ -16,7 +16,6 @@ AC_DEFINE([__BIG_ENDIAN],4321,[for the places where it is not defined])
 
 dnl Check for programs.
 AC_LANG_C
-AC_PROG_LIBTOOL
 AC_PROG_INSTALL
 AC_PROG_MAKE_SET
 
@@ -80,28 +79,8 @@ AC_FUNC_REALLOC
 AC_FUNC_MEMCMP
 AC_FUNC_STAT
 
+
 dnl Optional features.
-dnl ----------------------
-dnl -                    -
-dnl - client only        -
-dnl -                    -
-dnl ----------------------
-AC_MSG_CHECKING( if minimal build is requested )
-AC_ARG_ENABLE( clientonly,
-    AS_HELP_STRING( [--enable-clientonly], [Build only client library.] ),
-    [case ${enableval} in
-       yes) enable_clientonly=true ;;
-        no) enable_clientonly=false ;;
-         *) AC_MSG_ERROR( bad value ${enableval} for --enable-clientonly ) ;;
-     esac],
-    [enable_clientonly=false] )
-AC_MSG_RESULT( $enable_clientonly )
-AM_CONDITIONAL( MINIMAL_BUILD, test x$enable_clientonly = xtrue )
-dnl zLogger is no longer required - eibnetmux uses a small built-in logger (eibnetmux/log.c)
-
-dnl Client authentication (encrypted passwords via PolarSSL) was removed in 2.0.4 (see README.md,
-dnl "Removed compared to the original"). WITH_AUTHENTICATION is never defined.
-
 dnl ----------------------
 dnl -                    -
 dnl - bus monitor        -
@@ -121,92 +100,8 @@ if test "${enable_busmonitorsupport}" = "true"; then
   AC_DEFINE([WITH_BUSMONITOR], [], [Enable busmonitor support])
 fi
 
-dnl ----------------------
-dnl -                    -
-dnl - php client library -
-dnl -                    -
-dnl ----------------------
-dnl The PHP library (client_lib/php/eibnetmux.php) is legacy: it is copied as is, nothing is compiled.
-dnl Install directory: --with-php-dir=DIR, default ${datadir}/php. Put DIR in PHP's include_path
-dnl (Debian/Raspberry Pi OS: --with-php-dir=/usr/share/php).
-AC_MSG_CHECKING( if the php client library is requested )
-AC_ARG_ENABLE( php,
-    AS_HELP_STRING( [--enable-php], [Install the (legacy) PHP client library eibnetmux.php (default: no)] ),
-    [case ${enableval} in
-       yes) enable_phplib=true ;;
-        no) enable_phplib=false ;;
-         *) AC_MSG_ERROR( [bad value ${enableval} for --enable-php] ) ;;
-     esac],
-    [enable_phplib=false] )
-AC_MSG_RESULT( $enable_phplib )
-AC_ARG_WITH( php-dir,
-    AS_HELP_STRING( [--with-php-dir=DIR], [Where --enable-php installs eibnetmux.php (default: DATADIR/php)] ),
-    [ case "$withval" in
-        yes|no|"") AC_MSG_ERROR( [--with-php-dir needs a directory] ) ;;
-        *) PHP_INSTALLDIR="$withval" ;;
-      esac ],
-    [ PHP_INSTALLDIR='${datadir}/php' ] )
-AC_SUBST(PHP_INSTALLDIR)
-if test "$enable_phplib" = "true"; then
-  AC_MSG_CHECKING( if php is installed )
-  if php --version > /dev/null 2>&1; then
-    AC_MSG_RESULT( [yes] )
-  else
-    AC_MSG_RESULT( [no] )
-    AC_MSG_WARN( [--enable-php was given, but php was not found in PATH. eibnetmux.php is installed anyway.] )
-  fi
-fi
-AM_CONDITIONAL( PHP_CLIENT, test x$enable_phplib = xtrue )
-
-
-dnl ----------------------
-dnl -                    -
-dnl - client samples     -
-dnl -                    -
-dnl ----------------------
-AC_MSG_CHECKING( if the client samples are built )
-AC_ARG_ENABLE( samples,
-    AS_HELP_STRING( [--disable-samples], [Do not build and install the client sample programs eibread, eibcommand, eibstatus, ... (client_samples/)] ),
-    [case ${enableval} in
-       yes) enable_samples=true ;;
-        no) enable_samples=false ;;
-         *) AC_MSG_ERROR( [bad value ${enableval} for --enable-samples] ) ;;
-     esac],
-    [enable_samples=true] )
-AC_MSG_RESULT( $enable_samples )
-AM_CONDITIONAL( BUILD_SAMPLES, test x$enable_samples = xtrue )
-
-dnl ----------------------
-dnl -                    -
-dnl - doxygen            -
-dnl -                    -
-dnl ----------------------
-AC_MSG_CHECKING( if doxygen is available )
-DOXYGEN=doxygen
-AC_ARG_WITH( doxygen,
-    AS_HELP_STRING( [--with-doxygen=FILE], [Use the given path to doxygen. Used for creating C API documentation; defaults to "doxygen"] ),
-	[ if test "$withval" = "no"; then
-	    DOXYGEN=
-	  elif test "$withval" != "yes"; then
-	    DOXYGEN=$withval
-	  fi] )
-if test -z "$DOXYGEN" ; then
-   AC_MSG_RESULT( [no] )
-else
-  if doxygenversion=`$DOXYGEN --version 2>&1` ; then
-    AC_MSG_RESULT( [yes] )
-  else
-    AC_MSG_RESULT( [no] )	
-    DOXYGEN=""
-  fi
-fi
-AC_SUBST(DOXYGEN)
-AM_CONDITIONAL( DOXYGEN_AVAILABLE, test x$DOXYGEN != x )
-
 dnl ------------------------------------
-dnl -                                  -
 dnl - memory allocation control        -
-dnl -                                  -
 dnl ------------------------------------
 AC_MSG_CHECKING(--enable-memory argument)
 AC_ARG_ENABLE( memory,
@@ -223,66 +118,10 @@ if test "${enable_memorycontrol}" = "true"; then
 fi
 
 
-dnl ----------------------
-dnl -                    -
-dnl - phpDocumentor      -
-dnl -                    -
-dnl ----------------------
-AC_MSG_CHECKING( if phpDocumentor is available )
-PHPDOC=phpdoc
-AC_ARG_WITH( phpdoc,
-    AS_HELP_STRING( [--with-phpdoc=FILE], [Use the given path to phpdoc. Used for creating PHP API documentation; defaults to "phpdoc"] ),
-	[ if test "$withval" = "no"; then
-	    PHPDOC=
-	  elif test "$withval" != "yes"; then
-	    PHPDOC=$withval
-	  fi] )
-if test -z "$PHPDOC" ; then
-   AC_MSG_RESULT( [no] )
-else
-  if $PHPDOC --version > /dev/null 2>&1; then
-    AC_MSG_RESULT( [yes] )
-  else
-    AC_MSG_RESULT( [no] )	
-    PHPDOC=""
-  fi
-fi
-AC_SUBST(PHPDOC)
-AM_CONDITIONAL( PHPDOC_AVAILABLE, test x$PHPDOC != x )
+AC_OUTPUT( Makefile eibnetmux/Makefile )
 
-
-AC_OUTPUT( Makefile
-		   eibnetmux/Makefile
-		   client_lib/Makefile client_lib/c/Makefile
-		   client_lib/c/pkgconfig/Makefile client_lib/c/pkgconfig/libeibnetmux.pc
-		   client_lib/php/Makefile
-		   client_samples/Makefile
-		   webmon/Makefile webmon/index.php
-		   doc/Makefile doc/clib.doxyfile doc/dev.doxyfile )
-
-dnl ----------------------
-dnl -                    -
-dnl - summary            -
-dnl -                    -
-dnl ----------------------
 AC_MSG_NOTICE()
-AC_MSG_NOTICE()
-AC_MSG_NOTICE()
-AC_MSG_NOTICE( [-------------------------------------------] )
-AC_MSG_NOTICE( [-                                         -] )
-AC_MSG_NOTICE( [- eibnetmux - configuration status report -] )
-AC_MSG_NOTICE( [-                                         -] )
-AC_MSG_NOTICE( [-                                         -] )
-AC_MSG_NOTICE( [-        (check for correctness)          -] )
-AC_MSG_NOTICE( [-                                         -] )
-AC_MSG_NOTICE( [-------------------------------------------] )
-AC_MSG_NOTICE()
-if test "${enable_clientonly}" = "true"; then
-  AC_MSG_NOTICE( [- minimal build (client library only)                          (--enable-clientonly)] )
-else
-  AC_MSG_NOTICE( [- full build (server and client library)                       (--disable-clientonly)] )
-fi
-AC_MSG_NOTICE( [- client authentication not supported                         (removed, see README.md)] )
+AC_MSG_NOTICE( [eibnetmux - configuration status report] )
 if test "${enable_busmonitorsupport}" = "true"; then
   AC_MSG_NOTICE( [- bus monitor support enabled                                  (--enable-busmonitor)] )
 else
@@ -293,28 +132,6 @@ if test "${enable_memorycontrol}" = "true"; then
 else
   AC_MSG_NOTICE( [- memory allocation control disabled                           (enable with --enable-memory)] )
 fi
-if test "$enable_phplib" = "true"; then
-  AC_MSG_NOTICE( [- php client library (legacy) will be installed in $PHP_INSTALLDIR  (--enable-php)] )
-else
-  AC_MSG_NOTICE( [- php client library (legacy) will not be installed            (enable with --enable-php)] )
-fi
-if test "$enable_clientonly" = "true"; then
-  AC_MSG_NOTICE( [- client samples not built                                     (--enable-clientonly)] )
-elif test "$enable_samples" = "true"; then
-  AC_MSG_NOTICE( [- client samples (eibread, eibcommand, eibstatus, ...) built   (disable with --disable-samples)] )
-else
-  AC_MSG_NOTICE( [- client samples not built                                     (--disable-samples)] )
-fi
-if test -z "$DOXYGEN"; then
-  AC_MSG_NOTICE( [- no documentation created for C client library                (needs doxygen, --with-doxygen)] )
-else
-  AC_MSG_NOTICE( [- c client library documentation will be created               (--with-doxygen)] )
-fi 
-if test -z "$PHPDOC"; then
-  AC_MSG_NOTICE( [- no documentation created for PHP client library              (needs phpDocumentor, --with-phpdoc)] )
-else
-  AC_MSG_NOTICE( [- php client library documentation will be created             (--with-phpdoc)] )
-fi 
 if test "$have_rtnetlink" = "yes"; then
   AC_MSG_NOTICE( [- IP source address detection based on kernel routing table] )
 else

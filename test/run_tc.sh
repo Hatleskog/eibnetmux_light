@@ -5,7 +5,7 @@ T=$(cd "$(dirname "$0")" && pwd); D=$(mktemp -d)
 GW=${GW_PORT:-13891}; EP=${EIB_PORT:-13890}
 python3 $T/fake_knx_gateway.py $GW > $D/gw.log 2>&1 & G=$!
 sleep 1
-$MUX "$@" --eib_server=127.0.0.1:$EP --log_level=$LL --log_dest=file:$D/enmx.log 127.0.0.1:$GW 2>$D/stderr & M=$!
+$MUX "$@" --eib_server=127.0.0.1:$EP --log_level=$LL --log_dest=stderr 127.0.0.1:$GW 2>$D/enmx.log & M=$!
 sleep 3
 echo "=== tc_owner_check"; timeout 120 python3 $T/tc_owner_check.py 127.0.0.1 $EP 1.1.10 --ga 0/0/1; echo "rc=$?"
 echo "=== owner_check"; timeout 120 python3 $T/owner_check.py 127.0.0.1 $EP --ga 0/0/1 --reads 50 | grep -E "ok:|FAIL|RESULT"; echo "rc=$?"
