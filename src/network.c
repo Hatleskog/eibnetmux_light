@@ -21,20 +21,15 @@
  *
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include <netdb.h>
-#ifdef HAVE_LINUX_RTNETLINK
 #include <sys/types.h>
 #include <sys/socket.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
-#endif
 
 #include <arpa/inet.h>
 
@@ -74,9 +69,6 @@ int init_network( void )
         ptr = (u_long *)(h->h_addr_list[0]);
         MyIpAddress = *ptr;
 
-#ifndef HAVE_LINUX_RTNETLINK
-        logWarning( logModuleMain, msgEIBnetSourceIPFixed, ipaddr( MyIpAddress ));
-#endif
 
         return( 0 );
 }
@@ -99,7 +91,6 @@ typedef struct
  */
 int network_getsourceaddress( const uint32_t ip_dest, uint32_t *ip_src )
 {
-#ifdef HAVE_LINUX_RTNETLINK
     int             ksock;
     int             len;
     r_req           req;
@@ -154,8 +145,4 @@ int network_getsourceaddress( const uint32_t ip_dest, uint32_t *ip_src )
         attributes = RTA_NEXT( attributes, len );
     }
     return( -1 );
-#else
-    *ip_src = MyIpAddress;
-    return( 0 );
-#endif
 }

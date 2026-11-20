@@ -31,12 +31,10 @@
  *                                           *
  *********************************************/
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #include <sys/types.h>
 
+#include "include/version.h"
 #include "include/types.h"
 #include "include/util.h"
 
@@ -48,10 +46,6 @@
 #define false                   0
 #define true                    1
 #define MP_SHUTDOWN             "shutdown"
-
-#ifndef PROGRAM_NAME
-#define PROGRAM_NAME            "eibnetmux"
-#endif
 
 #define SERVER_EIBNET           1
 

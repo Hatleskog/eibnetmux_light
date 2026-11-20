@@ -22,9 +22,6 @@
  *   TunnelForward   forward tunneling requests received by client side's Receiver
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #define _GNU_SOURCE
 #include <stdio.h>

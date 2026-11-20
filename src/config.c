@@ -47,7 +47,6 @@
  * out-of-sequence frames discarded
  */
 
-#include "config.h"
 
 #include <stdio.h>
 #include <sys/types.h>
@@ -94,7 +93,7 @@ static struct option option_list[] = {
  * - ladder names: that level and everything more severe
  * - trace-*: one trace category each
  * names and decimal numbers (bitmask, as before) can be combined with ','; the values are or'ed
- * 64 (user, never used) has no name; 1024 and 2048 were the socket and eibd server traces (removed)
+ * 64 (notice: start-up and shutdown) has no name, it is always on unless the level is none; 1024 and 2048 were the socket and eibd server traces (removed)
  */
 typedef struct _sLogLevelName {
     char            *name;

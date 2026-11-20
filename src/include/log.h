@@ -35,7 +35,7 @@ enum {
     zlogLevelError      =    8,
     zlogLevelCritical   =   16,
     zlogLevelFatal      =   32,
-    zlogLevelUser       =   64,
+    zlogLevelNotice     =   64,     /* NTC - start-up and shutdown, shown unless the log level is none */
     zlogLevelDebug      =  128,
     zlogLevelTrace      =  256,
     zlogLevelCustom0    =  512,     /* TRS - trace server */
@@ -53,10 +53,11 @@ typedef enum _eLogMsgId {
     msgStartupEIBnetServer,
     msgStartupEIBClient,
     msgShutdown,
+    msgStopped,
+    msgShutdownSignal,
     msgMemory,
     msgEIBnetClientNoAddress,
     msgEIBnetClientHeartbeat,
-    msgEIBnetSourceIPFixed,
     msgEIBnetNoSourceIP,
     msgEIBnetSocket,
     msgEIBnetTunnelEstablished,
@@ -96,6 +97,7 @@ extern const char   *logGetName( void *l );
  * 
  * use these in your code
  */
+#define logNotice(l,...)        log_message( l, zlogLevelNotice, __VA_ARGS__ )
 #define logInfo(l,...)          log_message( l, zlogLevelInfo, __VA_ARGS__ )
 #define logVerbose(l,...)       log_message( l, zlogLevelVerbose, __VA_ARGS__ )
 #define logWarning(l,...)       log_message( l, zlogLevelWarning, __VA_ARGS__ )

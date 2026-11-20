@@ -1,0 +1,50 @@
+# systemd unit for eibnetmux_light
+# Install: sudo install -m 644 eibnetmux_light.service /etc/systemd/system/
+#          sudo systemctl daemon-reload && sudo systemctl enable --now eibnetmux_light
+#   -s            KNXnet/IP tunnelling server on UDP 3671, all interfaces (ETS, openHAB, ...)
+#   192.168.1.10  address of the KNX IP interface (replace with yours); eibnetmux_light holds the
+#                 single tunnel to it and shares it with its own clients
+# Log: journalctl -u eibnetmux_light (syslog:daemon; --log_dest=stderr goes to the journal as well)
+[Unit]
+Description=eibnetmux_light KNXnet/IP tunnelling multiplexer
+Documentation=man:eibnetmux_light(8) https://github.com/Hatleskog/eibnetmux_light
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/local/bin/eibnetmux_light -s --log_level=warning --log_dest=syslog:daemon 192.168.1.10
+# SIGTERM (the default) = clean shutdown: the tunnel to the KNX IP interface is disconnected
+TimeoutStopSec=10
+Restart=on-failure
+RestartSec=10
+
+# no privileges needed: UDP port 3671 is not privileged, multicast 224.0.23.12 needs no capability
+DynamicUser=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+NoNewPrivileges=yes
+# AF_INET: KNXnet/IP, AF_NETLINK: own source address from the routing table, AF_UNIX: syslog
+RestrictAddressFamilies=AF_INET AF_NETLINK AF_UNIX
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

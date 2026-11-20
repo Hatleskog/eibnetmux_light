@@ -19,9 +19,6 @@
  *
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #include <stdio.h>
 #include <sys/types.h>
@@ -81,7 +78,7 @@ int main(int argc, char **argv )
     }
     
     if( config.dump == TRUE ) {
-        printf( "eibnetmux configuration\n" );
+        printf( "%s %s configuration\n", PROGRAM_NAME, VERSION );
         printf( "  KNX IP interface:  %s:%d\n", config.eibConnectionParam, ntohs( config.eibServerPort ));
         printf( "  KNXnet/IP server:  %s:%d\n", ip_addr( config.eib_ip, NULL ), config.eib_port );
         printf( "  own address (-A):  %s\n", (config.ip != 0) ? ip_addr( config.ip, NULL ) : "from routing table" );
@@ -122,7 +119,11 @@ int main(int argc, char **argv )
     signal( SIGUSR1, SIG_IGN );
     signal( SIGUSR2, SIG_IGN );
     
-    logInfo( THIS_MODULE, msgStartup, PROGRAM_NAME, VERSION );
+    {
+        char    gw[BUFSIZE_IPADDR], srv[BUFSIZE_IPADDR];
+        logNotice( THIS_MODULE, msgStartup, PROGRAM_NAME, VERSION, ip_addr( config.eibServerIP, gw ), ntohs( config.eibServerPort ),
+                   ip_addr( config.eib_ip, srv ), config.eib_port );
+    }
     logVerbose( THIS_MODULE, msgIpAddress, ip_addr( MyIpAddress, NULL ));
     
     // initialise
@@ -168,7 +169,7 @@ int main(int argc, char **argv )
     pth_sigmask( SIG_UNBLOCK, &signal_set, NULL );
     logDebug( THIS_MODULE, "Waiting for signals: shutdown (SIGINT, SIGTERM)" );
     pth_sigwait( &signal_set, &signal_id );
-    logDebug( THIS_MODULE, "Shutdown signal %d received", signal_id );
+    logNotice( THIS_MODULE, msgShutdownSignal, (signal_id == SIGTERM) ? "SIGTERM" : (signal_id == SIGINT) ? "SIGINT" : "signal" );
     
     /*
      * clean up
@@ -182,6 +183,6 @@ int main(int argc, char **argv )
     configRelease();
     
     pth_kill();
-    logInfo( THIS_MODULE, msgShutdown );
+    logNotice( THIS_MODULE, msgStopped, PROGRAM_NAME, VERSION );
     return( 0 );
 }

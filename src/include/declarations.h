@@ -23,9 +23,6 @@
 #ifndef DECLARATIONS_H_
 #define DECLARATIONS_H_
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #include <stdio.h>
 

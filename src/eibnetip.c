@@ -19,9 +19,6 @@
  * 
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #define _GNU_SOURCE
 #include <stdio.h>
@@ -639,7 +636,7 @@ static void PrepareDeviceInformationDIB( EIBNETIP_DEVINF_DIB *dib, uint32_t my_i
     dib->multicastaddress                   = htonl( SYSTEM_SETUP_MULTICAST_ADDRESS );
     memcpy( dib->macaddress, mac_address, 6 );
     memset( dib->name, '\0', 30 );
-    snprintf( (char *)dib->name, 30, "%s %s", FRIENDLY_NAME, VERSION );
+    snprintf( (char *)dib->name, 30, "%s %s", PROGRAM_NAME, VERSION );      // e.g. "eibnetmux_light 1.0.0"
 }
 
 /**

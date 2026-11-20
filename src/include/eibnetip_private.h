@@ -38,7 +38,6 @@ typedef uint32_t                                connmask_t;             // must 
 typedef uint8_t                                 clientmask_t;           // must be at least EIBNETIP_MAXCLIENTS bits
 
 #define ADDITIONAL_INDIVIDUAL_ADDRESSES_NR      1
-#define FRIENDLY_NAME                           "eibnetmux"
 #define CONFIG_KNXMEDIUM                        TP0
 #define CONFIG_SN0                              0x00
 #define CONFIG_SN1                              0x01

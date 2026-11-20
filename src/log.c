@@ -18,9 +18,6 @@
  * Foundation, Inc., 59 Temple Place, Suite 330, Boston, MA  02111-1307  USA
  */
 
-#ifdef HAVE_CONFIG_H
-#include "config.h"
-#endif
 
 #include <stdio.h>
 #include <stdarg.h>
@@ -82,14 +79,15 @@ static char *messages[] = {
     /* msgInitPth           */      "Unable to initialize pth library - aborting: %s",
     /* msgInitThread        */      "Unable to create required thread: %s",
     /* msgInitNetwork       */      "Unable to retrieve my own IP address",
-    /* msgStartup           */      "%s %s started",
+    /* msgStartup           */      "%s %s started - KNX IP interface %s:%d, KNXnet/IP server %s:%d",
     /* msgStartupEIBnetServer */    "EIBnet/IP Server started",
     /* msgStartupEIBClient  */      "Client started",
     /* msgShutdown          */      "Shutdown",
+    /* msgStopped           */      "%s %s stopped",
+    /* msgShutdownSignal    */      "Shutdown requested (%s)",
     /* msgMemory            */      "Out of memory: %s",
     /* msgEIBnetClientNoAddress */  "Client cannot determine valid source ip address to communicate with server - connection cannot be established (%d)",
     /* msgEIBnetClientHeartbeat */  "Heartbeat failure - connection closed",
-    /* msgEIBnetSourceIPFixed */    "Netlink support missing - using fixed source address and putting '%s' in all EIBnet/IP packets",
     /* msgEIBnetNoSourceIP  */      "Unable to determine valid source ip address to communicate with peer (%d)",
     /* msgEIBnetSocket      */      "Creating socket failed: %d",
     /* msgEIBnetTunnelEstablished */ "Tunnelling connection established with %s",
@@ -182,7 +180,7 @@ static const char *levelName( unsigned int level )
         case zlogLevelError:    return( "ERR" );
         case zlogLevelCritical: return( "CRT" );
         case zlogLevelFatal:    return( "FAT" );
-        case zlogLevelUser:     return( "USR" );
+        case zlogLevelNotice:   return( "NTC" );
         case zlogLevelDebug:    return( "DEB" );
         case zlogLevelTrace:    return( "TRC" );
         case zlogLevelCustom0:  return( "TRS" );
@@ -198,9 +196,9 @@ static int syslogPriority( unsigned int level )
         case zlogLevelError:    return( LOG_ERR );
         case zlogLevelCritical: return( LOG_CRIT );
         case zlogLevelFatal:    return( LOG_ALERT );
+        case zlogLevelNotice:   return( LOG_NOTICE );
         case zlogLevelInfo:
-        case zlogLevelVerbose:
-        case zlogLevelUser:     return( LOG_INFO );
+        case zlogLevelVerbose:  return( LOG_INFO );
         default:                return( LOG_DEBUG );
     }
 }
@@ -228,7 +226,7 @@ static void vlog( void *l, unsigned int level, int msgid, const char *fmt, va_li
     struct tm       tm;
     int             n;
 
-    if( (logLevel & level) == 0 ) return;
+    if( (logLevel & level) == 0 && !(level == zlogLevelNotice && logLevel != 0) ) return;
 
     vsnprintf( text, sizeof( text ), fmt, ap );
     gettimeofday( &tv, NULL );
