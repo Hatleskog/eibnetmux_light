@@ -1,9 +1,49 @@
 # Changes
 
-This fork starts from eibnetmux 2.0.3 (Urs Zurbuchen; copyright 2006-2009, released on SourceForge in 2012).
-Item numbers such as "(item 13)" refer to [docs/TECHNICAL.md](docs/TECHNICAL.md), which describes each change
-in detail. The upstream history before 2.0.4 is in `Changelog` (up to 1.9.11), `client_lib/Changelog` and
-`webmon/Changelog`; the client samples' history is in `client_samples/Changelog`.
+## eibnetmux_light 1.0.0 (2026-11-20)
+First release of eibnetmux_light (<https://github.com/Hatleskog/eibnetmux_light>), cut down from the eibnetmux
+2.0.13 fork below to the KNXnet/IP client and server.
+
+Removed:
+- the native eibnetmux protocol server (`-t` TCP 4390, `-u` Unix socket), the client library `libeibnetmux`,
+  the client samples, the PHP client, webmon, pkg-config file and doxygen documentation;
+- the eibd-protocol server (`-e`, `-c`);
+- the security file (`-S`), its parser, `eibnetmux_security(5)` and the reload signals SIGHUP/SIGUSR1 (now
+  ignored); there is no access control;
+- `-d` (daemon), `-p` (pid file), `-i` / `-g` (user, group), `-r` / `-R` (ring buffer) and the SIGUSR2 dump
+  (SIGUSR2 is ignored); `--log_dest=file:` and `udp:`;
+- the `trace-socket` and `trace-eibd` log levels; the never-used client suspend logic; unused helpers
+  (`WITH_MEMORY`, `WITH_BUSMONITOR`, `WITH_AUTHENTICATION`, `knx_group`, `AppendBytes`, unused Pth wrappers);
+- autotools (`configure.in`, `Makefile.am`), `INSTALL`, the old `Changelog`, `docs/TECHNICAL.md` and
+  `contrib/eibnetmux.logrotate`.
+
+Changed:
+- The KNXnet/IP server always runs; `-s` only sets its address (`-s` alone still works). Defaults:
+  `--log_level=warning`, `--log_dest=stderr`.
+- Name and version: `-V` prints `eibnetmux_light 1.0.0`; the start-up and shutdown are logged at the new
+  notice level (`NTC`, shown unless the level is `none`); the device information DIB in SEARCH and DESCRIPTION
+  responses carries the friendly name `eibnetmux_light 1.0.0` (before: `eibnetmux 2.0.13`).
+- A bus monitor tunnel request is refused with `E_CONNECTION_TYPE` (as in eibnetmux built without
+  `--enable-busmonitor`).
+- Plain `Makefile` (`all`, `install`, `uninstall`, `clean`, `test`, `tsan`, `dist`; `PREFIX`, `DESTDIR`);
+  sources in `src/`, man page `man/eibnetmux_light.8`, unit `contrib/eibnetmux_light.service` (`DynamicUser=yes`,
+  no capabilities, address families restricted).
+
+Fixed:
+- A receive buffer leaked for every TUNNELLING_REQUEST on a server tunnel channel whose cEMI message is neither
+  L_Data.req nor L_Data.ind (for example M_PropRead.req from ETS): about 80 bytes per frame. The buffer is now
+  reused. `test/leak_check.sh` sends 10000 such frames and checks that the RSS stays flat.
+- The connection id roll-over (after 2^32 connections) no longer uses a broken helper.
+
+Tests: `test/light_suite.sh` (also `make test`), `test/reconnect_test.sh`, `test/leak_check.sh`,
+`test/dib_probe.py`; `test/options_check.sh` rewritten for the new options.
+
+# eibnetmux fork history (2.0.4 - 2.0.13)
+
+The entries below describe the eibnetmux fork that eibnetmux_light comes from. Many of the features they
+mention (client library, samples, security file, eibd server, ...) are not part of eibnetmux_light. Item
+numbers such as "(item 13)" refer to `docs/TECHNICAL.md`, which is in the git history (removed in 1.0.0).
+The fork starts from eibnetmux 2.0.3 (Urs Zurbuchen; copyright 2006-2009, released on SourceForge in 2012).
 
 ## 2.0.13
 - `-i` / `--user` and `-g` / `--group` (item 16): an unknown user or group name is an error. eibnetmux prints

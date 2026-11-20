@@ -1,355 +1,108 @@
-.\"                                      Hey, EMACS: -*- nroff -*-
-.TH EIBNETMUX 1 "November 20, 2026" "eibnetmux 2.0.13"
-.\" Modified 2026 by Espen Hatleskog (eibnetmux fork, see CHANGES.md)
-.\" Some roff macros, for reference:
-.\" .nh        disable hyphenation
-.\" .hy        enable hyphenation
-.\" .ad l      left justify
-.\" .ad b      justify to both left and right margins
-.\" .nf        disable filling
-.\" .fi        enable filling
-.\" .br        insert line break
-.\" .sp <n>    insert n+1 empty lines
-.\" for manpage-specific macros, see man(7)
+.TH EIBNETMUX_LIGHT 8 "November 20, 2026" "eibnetmux_light 1.0.0" "System Administration"
 .SH NAME
-eibnetmux \- EIBnet/IP multiplexer.
+eibnetmux_light \- KNXnet/IP tunnelling multiplexer
 .SH SYNOPSIS
-.B eibnetmux [options] host[:port]
-
+.B eibnetmux_light
+.RI [ options ]
+.IR hostname [: port ]
 .SH DESCRIPTION
-.B eibnetmux
-allows multiple client applications to concurrently connect to an
-EIBnet/IP (KNXnet/IP) interface. Many interfaces
-support only one tunnelling connection (or a few), making it impossible to use the EIB
-programming tool ETS, a visualisation solution, and other control tools
-at the same time. You either had to have a second interface, which is
-quite costly, or (for example) stop the visualisation when you wanted
-to reprogram some devices with ETS.
-
-.B eibnetmux
-also implements a very simple, socket-based client interface
-which can be used to retrieve/send data from/to the bus. Using this interface,
-application don't have to implement the quite complex, UDP-based EIBnet/IP
-protocol.
-
+.B eibnetmux_light
+holds one KNXnet/IP tunnelling connection to the KNX IP interface
+.I hostname
+(UDP port 3671 unless
+.I port
+is given) and runs a KNXnet/IP tunnelling server that shares this connection with up to 31 clients at the
+same time, for example ETS and openHAB.
+.PP
+The server answers SEARCH requests (also on the multicast address 224.0.23.12) and DESCRIPTION requests with
+the friendly name
+.BR "eibnetmux_light 1.0.0" ,
+and accepts tunnelling connections (link layer) and device management connections.
+NAT mode (HPAI 0.0.0.0:0) is supported.
+Every client gets an L_Data.con for its frames at once; group telegrams are passed on to the other clients.
+Point-to-point (transport layer) sessions are kept with the client that opened them: while one client holds
+a session to a device, another client's T_Connect to that device is answered with a T_Disconnect.
+.PP
+The tunnel to the interface is checked with a CONNECTIONSTATE request every 60 seconds. After three
+unanswered requests it is closed and re-established, every 10 seconds at first and every 60 seconds after
+six attempts. Clients can stay connected meanwhile; their tunnelling requests are refused with
+E_KNX_CONNECTION until the tunnel is back.
+.PP
+.B There is no access control.
+Anyone who can send UDP packets to the server can read and write group addresses and program KNX devices.
+Bind the server to a specific address with
+.B \-s
+or filter the port.
 .SH OPTIONS
-This program supports both the usual GNU command line syntax, with
-long options starting with two dashes (`-') as well as short
-options. A description of the options is included below.
-Optional arguments must be attached: with `=' to a long option, e.g.
-.BR \-\-eib_server=:3672 ,
-and directly (without `=') to a short option, e.g.
-.BR \-s:3672 .
-With a space in between, the value is not taken as the argument.
-The
-.B host
-argument (the KNX IP interface, default port 3671) is required.
-
+Optional arguments must be attached: \fB\-s:3672\fP or \fB\-\-eib_server=:3672\fP.
 .TP
-.B \-s, \-\-eib_server[=[ip][:port]]
-Activate the EIBnet/IP server for standard applications like ETS, etc.
-By default, it listens on all addresses on UDP port 3671, the standard EIBnet/IP port.
-To change only the port, use
-.BR \-\-eib_server=:port .
-If you change the port number, a client will not find you using
-the standard EIBnet/IP search function.
-
+.BR \-s ", " \-\-eib_server [ =\fR[\fIip\fR][\fB:\fIport\fR]]
+Address and port of the KNXnet/IP server. Default 0.0.0.0:3671 (all interfaces). The server always runs;
+.B \-s
+without an argument is accepted.
 .TP
-.B \-t, \-\-tcp_server[=[ip][:port]]
-Activate the TCP socket server for
-.B eibnetmux
-clients. The default is all addresses, port 4390.
-
+.BR \-l ", " \-\-log_level =\fIlevel\fR
+.BR fatal ", " critical ", " error ", " warning " (default), " info ", " verbose ", " debug ", " trace :
+that level and everything more severe;
+.BR trace\-client ", " trace\-server :
+the frames of one side;
+.BR none :
+nothing. Names can be combined with commas, e.g.
+.BR warning,trace\-server .
+A number is read as a bitmask: 60 = warning.
+Start-up and shutdown are logged at the notice level (NTC) unless the level is
+.BR none .
+Warnings about rejected transport connection frames are limited to 10 per minute, followed by one
+summary line.
 .TP
-.B \-u, \-\-unix_server[=path]
-Activate the UNIX socket server for
-.B eibnetmux
-clients. The default path is /tmp/eibnetmux.
-The \fB[clients]\fR security rules apply to UNIX socket clients as if they connected from 127.0.0.1;
-access is also limited by the permissions of the socket file.
-
-.TP
-.B \-e, \-\-eibd_server[=[ip][:port]]
-Activate the EIBD compatible TCP server to support EIBD clients
-(default: all addresses, port 6720).
-Please note that not all commands are supported.
-The complete list is defined in section
-.BR "EIBD COMPATIBILITY" .
-
-.TP
-.B \-c, \-\-maxsocketclients=<number>
-Maximum number of simultaneous TCP and UNIX socket clients (default 20).
-
-.TP
-.B \-l, \-\-log_level=<level>
-Set the log level (default: nothing is logged).
-Please refer to section
-.B LOGGING
-for possible values.
-
-.TP
-.B \-L, \-\-log_dest=<destination>
-Define where log information is sent to (default file:/var/log/eibnetmux.log). See section
-.B LOGGING
-for possible values.
-
-.TP
-.B \-r, \-\-ring_level=<level>
-Set the levels (names or number as for
-.BR \-\-log_level )
-that are logged to the ring buffer. Default: 128 (debug messages only).
-
-.TP
-.B \-R, \-\-ring_size=<kilobytes>
-Set size of debug ring log buffer (default 32).
-Debug messages are sent to this ring log which is kept in memory.
-It is written to the log on receipt of \fISIGUSR2\fP
-(and also when the program terminates, but only in a build configured with
-.BR \-\-enable\-memory ).
-
-.TP
-.B \-d, \-\-daemon
-Run
-.B eibnetmux
-in daemon mode. Do not use it under systemd with Type=simple.
-
-.TP
-.B \-i, \-\-user=<username|uid>
-Run
-.B eibnetmux
-as user
-.B <username>
-(or the numeric uid) after the pid file is written and before the servers are started.
-An unknown user name is an error: eibnetmux prints
-.I Unknown user '...' for \-i/\-\-user
-and exits with status 255 before any server is started
-(up to 2.0.12 an unknown name was ignored and eibnetmux kept running as root).
-Without this option the user is not changed.
-
-.TP
-.B \-g, \-\-group=<groupname|gid>
-Run
-.B eibnetmux
-as group
-.B <groupname>
-(or the numeric gid); the group is changed before the user.
-An unknown group name is an error, as for
-.BR \-i .
-Without this option the group is not changed.
-
-.TP
-.B \-p, \-\-pidfile=<path>
-If set, 
-.B eibnetmux
-writes a file after startup containing its process id. This can
-be used to tell the server to shutdown if it is running in
-daemon mode.
-
-.TP
-.B \-S, \-\-security=<path>
-If set, 
-.B eibnetmux
-reads this file for security definitions (IP address based access rules). See
-.BR eibnetmux_security (5)
-for more information. The file is read again on \fISIGHUP\fR or \fISIGUSR1\fR.
-
-.TP
-.B \-A, \-\-address=<ip_address>
-The EIBnet/IP protocol requires that the sender puts his own IP address
-in some of the packets. While this is a severe problem in NATed networks,
-it is also a challenge on a Unix system which can have multiple network
-interfaces and addresses. By default,
-.B eibnetmux
-asks the Linux kernel and its
-routing table for the correct address to use. However, if you, for any
-reason, want to overwrite this behaviour, you can specify the address to use
-with this option. Please note that this address will be used for any
-connection, disregarding any differing routing. So, be careful! The parameter
-.B ip_address
-must be a numeric IP address (format aaa.bbb.ccc.ddd); an invalid address is an error.
-(Before 2.0.12 this option rejected valid addresses and had no effect.)
-
-.TP
-.B \-Q, \-\-dump
-Parse the options and the security file, print the resulting configuration and exit.
-
-.TP
-.B \-V, \-\-version
-Print the version and exit.
-
-.TP
-.B \-h, \-\-help
-Print a summary of command line arguments and exit.
-
-.SH LOGGING
-The log level is given as a name, a number, or a comma-separated list of both.
-The names of the levels include everything more severe:
-.RS
-.PD 0
-.TP 12
-.B fatal
-fatal messages (32)
-.TP
-.B critical
-plus critical (48)
-.TP
-.B error
-plus errors (56)
-.TP
-.B warning
-plus warnings (60); recommended for normal operation
-.TP
-.B info
-plus info messages such as client connections (61)
-.TP
-.B verbose
-plus verbose messages (63)
-.TP
-.B debug
-plus debug messages (191)
-.TP
-.B trace
-plus all four traces below (4031); very verbose
-.TP
-.B none
-nothing (0)
-.PD
-.RE
-
-Single trace categories can be added to a level, e.g.
-.BR \-\-log_level=warning,trace\-server :
-.RS
-.PD 0
-.TP 14
-.B trace\-client
-EIBnet/IP client requests/responses (tunnel to the KNX interface) (256)
-.TP
-.B trace\-server
-EIBnet/IP server requests/responses (512)
-.TP
-.B trace\-socket
-eibnetmux socket server requests/responses (1024)
-.TP
-.B trace\-eibd
-EIBD requests/responses (2048)
-.PD
-.RE
-
-Names are case-insensitive. An unknown name is an error.
-Numbers work as before: they are a bitmask, each bit enables exactly one
-level (1 info, 2 verbose, 4 warning, 8 error, 16 critical, 32 fatal, 128 debug,
-256/512/1024/2048 the traces above), so
-.B 60
-is the same as
-.B warning
-and
-.B 4
-logs warnings only, but no errors. Bits 64 (user) and 4096 (memory) are accepted
-but nothing is logged with them.
-
-The log destination is defined as:
-.RS
-.PD 0
-.TP
-.B udp:<host:port>
-Send the unadorned log messages to
-.B host
-at port
-.BR port ,
-where a log receiver must be running.
-.TP
-.B file:<path>
-Dump all log messages, including timestamps, to the named file.
-.TP
-.B syslog:<facility>
-Send all log messages to the syslog service. Please refer to
-.BR syslog (3)
-for a definition of possible facilities.
-.TP
+.BR \-L ", " \-\-log_dest =\fIdest\fR
 .B stderr
-Write all log messages to standard error, e.g. to the systemd journal.
-.PD
-.RE
-
+(default; under systemd this goes to the journal) or
+.BI syslog: facility\fR,
+e.g.
+.BR syslog:daemon .
+.TP
+.BR \-A ", " \-\-address =\fIip\fR
+IP address put in the KNXnet/IP HPAIs of this host. By default it is looked up in the routing table for
+each peer.
+.TP
+.BR \-Q ", " \-\-dump
+Print the configuration and exit.
+.TP
+.BR \-V ", " \-\-version
+Print the name and version and exit.
+.TP
+.BR \-h ", " \-\-help
+Print the usage and exit.
 .SH SIGNALS
+.TP
+.BR SIGTERM ", " SIGINT
+Clean shutdown: the clients' connections and the tunnel to the interface are disconnected.
+.TP
+.BR SIGHUP ", " SIGUSR1 ", " SIGUSR2 ", " SIGPIPE
+Ignored.
+.SH EXIT STATUS
+0 after a clean shutdown and for
+.BR \-h ", " \-V ", " \-Q ;
+255 for an invalid command line or when the start-up fails.
+.SH EXAMPLES
+Share the KNX IP interface 192.168.1.10, log warnings to syslog:
+.PP
 .RS
-.PD 0
-.TP 10
-.B SIGINT, SIGTERM
-clean shutdown (the tunnel to the KNX interface is disconnected)
-.TP
-.B SIGHUP, SIGUSR1
-reload the security file (\fB\-S\fR); on an error the current rules are kept.
-New rules apply to new requests at once; existing connections that the new rules deny are closed
-(see
-.BR eibnetmux_security (5)).
-Nothing else is reloaded; the log is not reopened.
-Without \fB\-S\fR the signal is logged and ignored.
-.TP
-.B SIGUSR2
-dump the ring buffer to the log, and write a thread state dump
-.I pth_state.dmp
-to the current directory (/ under systemd)
-.PD
+eibnetmux_light \-s \-\-log_level=warning \-\-log_dest=syslog:daemon 192.168.1.10
 .RE
-
-.SH EIBD COMPATIBILITY
-EIBnetmux features an EIBD-compatible client interface which
-allows it to function as a drop-in replacement for EIBD for some EIBD clients.
-
-However, due to a different focus, EIBnetmux only implements a subset of the functions offered by EIBD.
-The following requests are understood:
+.PP
+Serve only on the LAN address and on another port, with frame traces on stderr:
+.PP
 .RS
-.PD 0
-.TP 8
-.B 0x0004
-EIB_RESET_CONNECTION
-.TP
-.B 0x0012
-EIB_OPEN_VBUSMONITOR
-.TP
-.B 0x0022
-EIB_OPEN_T_GROUP
-.TP
-.B 0x0023
-EIB_OPEN_T_BROADCAST
-.TP
-.B 0x0025
-EIB_APDU_PACKET
-.TP
-.B 0x0026
-EIB_OPEN_GROUPCON
-.TP
-.B 0x0027
-EIB_GROUP_PACKET
-.PD
+eibnetmux_light \-\-eib_server=192.168.1.5:3672 \-l warning,trace\-server 192.168.1.10
 .RE
-
-The (non-virtual) bus monitor, device management and cache requests are answered with
-EIB_PROCESSING_ERROR, all other requests with EIB_INVALID_REQUEST.
-Access is controlled by the
-.B [eibd]
-section of the security file.
-
 .SH FILES
 .TP
-.I /var/log/eibnetmux.log
-default log destination
-.TP
-.I /tmp/eibnetmux
-default path of the UNIX socket (\fB\-u\fR)
-.TP
-.I ./pth_state.dmp
-thread state dump written on \fISIGUSR2\fR
-
+.I /etc/systemd/system/eibnetmux_light.service
+systemd unit (example in contrib/ of the source).
 .SH SEE ALSO
-.BR eibnetmux_security (5),
-.BR enmx_init (3),
-.BR enmx_open (3)
-(the C client library libeibnetmux).
-The client samples (eibread, eibcommand, eibstatus, ...) and README.md, INSTALL and
-client_samples/README.md in the source distribution.
-
-.SH AUTHOR
-This manual page was written by Urs Zurbuchen <going_nuts@users.sourceforge.net>
-and updated for the eibnetmux fork by Espen Hatleskog.
+https://github.com/Hatleskog/eibnetmux_light
+.SH AUTHORS
+eibnetmux by Urs Zurbuchen (2006\-2009). eibnetmux_light by Espen Hatleskog (2026).
+Licensed under the GNU General Public License, version 2 or later.
