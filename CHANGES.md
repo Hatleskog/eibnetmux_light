@@ -1,5 +1,47 @@
 # Changes
 
+## eibnetmux_light 1.0.1 (2026-11-20)
+Bug fixes only, from a second review of the code (fuzzing with AddressSanitizer included). The fixes for the
+first four items also apply to eibnetmux 2.0.14 (fixed in 2.0.15).
+
+Fixed:
+- Server clients on channel 8 and above never got frames from the bus (L_Data.ind): the queue cleared bits
+  8..31 of the 32-bit channel mask (`& 0xfe` instead of clearing bit 0 only). Only visible with more than 7
+  simultaneous connections. Inherited from eibnetmux 2.0.3. Channel mask shifts are now done in the mask type.
+- Packets that are too short for their service type are discarded (minimum length per service). A
+  TUNNELLING_REQUEST of 11..19 bytes on an open channel used to write past the end of a heap buffer (when
+  converted to L_Data.con/L_Data.ind); malformed L_Data frames (length field larger than the frame) and
+  connection headers of a length other than 4 are discarded without acknowledgement.
+- CONNECT_REQUEST: the HPAI and CRI length fields from the network were used as offsets without checks (heap
+  over-read). Both HPAIs must now be 8 bytes and the CRI must fit; otherwise the request is discarded.
+- Frames longer than 64 bytes were truncated by the receive buffer and dropped without acknowledgement (long
+  frames, e.g. from ETS or KNX Data Secure; the KNX IP interface then repeats the frame and drops the tunnel).
+  The buffer is now 512 bytes.
+- An unknown connection type in CONNECT_REQUEST established a connection; it is now refused with
+  E_CONNECTION_TYPE.
+- Error responses to CONNECT_REQUEST carry only channel id and status (8 bytes), as specified; before, 2 bytes
+  of uninitialised memory were sent along. A DISCONNECT_REQUEST for an unknown channel is answered with
+  E_CONNECTION_ID (before: E_NO_ERROR).
+- Fatal errors now end the process with exit status 1 (before: 0, so systemd's `Restart=on-failure` did not
+  restart it). If the KNXnet/IP server port cannot be bound, the process exits (before, it kept running with
+  the tunnel but without a server). A missing route to the KNX IP interface (e.g. at boot) is no longer fatal:
+  the connection is retried as after any other connect failure.
+- Missing arguments in log messages of error paths (out of memory, socket and thread creation errors) and
+  wrong format types in debug messages.
+- The tunnel client allocated a new mutex and condition for every (re)connect without freeing the old ones
+  (memory grew by about 70 bytes per reconnect), and freed them at shutdown while a thread could still wait on
+  them. They are now set up once.
+- When a frame was not acknowledged after 3 attempts, the connection was dropped silently: the KNX IP interface
+  (or the server client) was not told and kept the tunnel for up to 120 s. A DISCONNECT_REQUEST is now sent
+  and a warning is logged.
+- The device information DIB reported the device to be in programming mode.
+- The netlink socket used to find the source address leaked on errors, and the route attributes were parsed
+  past the end of the attribute list.
+
+Tests: `test/robust_check.sh` (in `light_suite.sh`): 10 clients (indications on channels >= 8), 100-byte frames
+in both directions, short and malformed packets, a 3000-packet fuzz run, and the exit status when the server port
+is in use. `test/fake_knx_gateway.py` echoes long group writes back from the bus.
+
 ## eibnetmux_light 1.0.0 (2026-11-20)
 First release of eibnetmux_light (<https://github.com/Hatleskog/eibnetmux_light>), cut down from the eibnetmux
 2.0.13 fork below to the KNXnet/IP client and server.

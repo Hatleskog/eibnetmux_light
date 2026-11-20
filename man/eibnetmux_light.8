@@ -1,4 +1,4 @@
-.TH EIBNETMUX_LIGHT 8 "November 20, 2026" "eibnetmux_light 1.0.0" "System Administration"
+.TH EIBNETMUX_LIGHT 8 "November 20, 2026" "eibnetmux_light 1.0.1" "System Administration"
 .SH NAME
 eibnetmux_light \- KNXnet/IP tunnelling multiplexer
 .SH SYNOPSIS
@@ -16,7 +16,7 @@ same time, for example ETS and openHAB.
 .PP
 The server answers SEARCH requests (also on the multicast address 224.0.23.12) and DESCRIPTION requests with
 the friendly name
-.BR "eibnetmux_light 1.0.0" ,
+.BR "eibnetmux_light 1.0.1" ,
 and accepts tunnelling connections (link layer) and device management connections.
 NAT mode (HPAI 0.0.0.0:0) is supported.
 Every client gets an L_Data.con for its frames at once; group telegrams are passed on to the other clients.
@@ -84,6 +84,7 @@ Ignored.
 .SH EXIT STATUS
 0 after a clean shutdown and for
 .BR \-h ", " \-V ", " \-Q ;
+1 after a fatal error while running (for example when the KNXnet/IP server port cannot be bound);
 255 for an invalid command line or when the start-up fails.
 .SH EXAMPLES
 Share the KNX IP interface 192.168.1.10, log warnings to syslog:

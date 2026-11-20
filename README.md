@@ -5,7 +5,7 @@ to a KNX IP interface and offers a KNXnet/IP tunnelling server (UDP 3671) to man
 for example ETS and openHAB. This helps with KNX IP interfaces that accept only one or a few tunnelling
 connections.
 
-Repository: <https://github.com/Hatleskog/eibnetmux_light> · Version: **1.0.0** · License: GPL-2.0-or-later
+Repository: <https://github.com/Hatleskog/eibnetmux_light> · Version: **1.0.1** · License: GPL-2.0-or-later
 ([COPYING](COPYING))
 
 It is a trimmed-down version of the eibnetmux 2.0.13 fork, which goes back to **eibnetmux 2.0.3** by
@@ -21,7 +21,7 @@ kept: the client to the KNX IP interface and the KNXnet/IP server. See [What was
   missed heartbeats the tunnel is given up and re-established (every 10 s, after 6 tries every 60 s).
 - KNXnet/IP server for up to 31 clients: SEARCH (also on multicast 224.0.23.12) and DESCRIPTION, tunnelling
   connections and device management connections. The device information DIB carries the friendly name
-  `eibnetmux_light 1.0.0`.
+  `eibnetmux_light 1.0.1`.
 - NAT mode ("route back", HPAI 0.0.0.0:0), for ETS in a VM with NAT networking or openHAB with `useNAT=true`.
 - Strict KNXnet/IP sequence handling: one unacknowledged frame per connection, repeated frames acknowledged
   but not forwarded twice, resend after 5 s without TUNNELLING_ACK. A client that has not sent a
@@ -51,7 +51,7 @@ make                                   # ./eibnetmux_light
 sudo make install                      # /usr/local/bin/eibnetmux_light, /usr/local/share/man/man8/eibnetmux_light.8
 sudo make uninstall
 make install PREFIX=/usr DESTDIR=/tmp/pkg   # packaging
-make dist                              # eibnetmux_light-1.0.0.tar.gz
+make dist                              # eibnetmux_light-1.0.1.tar.gz
 ```
 
 Other targets: `make test` (loopback test suite, needs python3, about 3 minutes), `make tsan`
@@ -70,12 +70,12 @@ eibnetmux_light [options] hostname[:port]
 | `-L`, `--log_dest=dest` | `stderr` (default) or `syslog:facility`, e.g. `syslog:daemon` |
 | `-A`, `--address=ip` | own IP address put in the KNXnet/IP HPAIs, default: from the routing table |
 | `-Q`, `--dump` | print the configuration and exit |
-| `-V`, `--version` | print `eibnetmux_light 1.0.0` and exit |
+| `-V`, `--version` | print `eibnetmux_light 1.0.1` and exit |
 | `-h`, `--help` | print the usage and exit |
 
 The start-up and shutdown lines (`NTC`) are logged at every log level except `none`:
 ```
-NTC - 3 - Main - eibnetmux_light 1.0.0 started - KNX IP interface 192.168.1.10:3671, KNXnet/IP server 0.0.0.0:3671
+NTC - 3 - Main - eibnetmux_light 1.0.1 started - KNX IP interface 192.168.1.10:3671, KNXnet/IP server 0.0.0.0:3671
 ```
 
 ### systemd
@@ -105,7 +105,7 @@ Bridge knx:ip:bridge "KNX via eibnetmux_light" [
 ```
 
 ### ETS
-Discovery finds the interface as **eibnetmux_light 1.0.0**; or add a KNXnet/IP interface by hand with the
+Discovery finds the interface as **eibnetmux_light 1.0.1**; or add a KNXnet/IP interface by hand with the
 host's address, port 3671, tunnelling. NAT mode works. ETS programs bus devices through the tunnel; the
 frames are passed through unchanged. ETS cannot change the multiplexer's own properties (such as the tunnel
 address). An ETS session and openHAB share the tunnel address: keep openHAB from doing its own device
@@ -131,8 +131,9 @@ with a simulated device 1.1.10.
 - `test/light_suite.sh <binary>` (`make test`): ETS-like + openHAB-like + vanishing client (`eibserver_test.sh`,
   also in NAT mode), transport connection ownership, channel owner, device management, sequence counters
   (`run_tc.sh`), forwarding latency (`run_lat.sh`), HPAI addresses (`address_check.sh`), command line
-  (`options_check.sh`), memory (`leak_check.sh`), the DIB friendly name (`dib_check.sh`) and the
-  DISCONNECT_REQUEST at shutdown (`shutdown_check.sh`).
+  (`options_check.sh`), memory (`leak_check.sh`), the DIB friendly name (`dib_check.sh`), the
+  DISCONNECT_REQUEST at shutdown (`shutdown_check.sh`) and malformed input, many clients and long frames
+  (`robust_check.sh`).
 - `test/reconnect_test.sh <binary>`: the KNX IP interface goes away and comes back (about 4 minutes).
 - `test/ratelimit_check.py <port>`: warning rate limit (61 s).
 - `test/knx_probe.py <port> [host]`, `test/dib_probe.py <port> [host]`: one-shot checks against a running
@@ -140,6 +141,19 @@ with a simulated device 1.1.10.
 
 ## Changelog
 See [CHANGES.md](CHANGES.md).
+
+### 1.0.1 (2026-11-20)
+Bug fixes from a second code review (details in CHANGES.md):
+- server clients on channel 8 and above got no frames from the bus (inherited from eibnetmux 2.0.3);
+- short or malformed packets (TUNNELLING_REQUEST, CONNECT_REQUEST) could write or read past heap buffers: they
+  are now checked and discarded;
+- frames over 64 bytes were dropped (receive buffer now 512 bytes);
+- unknown connection types are refused; error responses as specified; DIB no longer claims programming mode;
+- fatal errors and a busy server port end the process with exit status 1, so systemd restarts it; a missing
+  route at boot is retried instead of being fatal;
+- after 3 unacknowledged attempts a DISCONNECT_REQUEST is sent (the interface no longer keeps the tunnel);
+- a small leak per reconnect, a use-after-free at shutdown, log message arguments, a netlink socket leak.
+- New test `test/robust_check.sh`.
 
 ### 1.0.0 (2026-11-20)
 First release of eibnetmux_light, based on the eibnetmux 2.0.13 fork.
