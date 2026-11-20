@@ -5,9 +5,9 @@ First release of eibnetmux_light (<https://github.com/Hatleskog/eibnetmux_light>
 2.0.13 fork below to the KNXnet/IP client and server.
 
 Removed:
-- the native eibnetmux protocol server (`-t` TCP 4390, `-u` Unix socket), the client library `libeibnetmux`,
+- the native eibnetmux protocol server (`-t` TCP 4390, `-u` Unix socket, `-c` maximum socket clients), the client library `libeibnetmux`,
   the client samples, the PHP client, webmon, pkg-config file and doxygen documentation;
-- the eibd-protocol server (`-e`, `-c`);
+- the eibd-protocol server (`-e`);
 - the security file (`-S`), its parser, `eibnetmux_security(5)` and the reload signals SIGHUP/SIGUSR1 (now
   ignored); there is no access control;
 - `-d` (daemon), `-p` (pid file), `-i` / `-g` (user, group), `-r` / `-R` (ring buffer) and the SIGUSR2 dump

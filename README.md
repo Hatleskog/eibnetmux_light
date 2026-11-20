@@ -114,9 +114,9 @@ downloads.
 
 ## What was removed
 Compared with eibnetmux 2.0.13:
-- the eibnetmux TCP/Unix socket protocol (`-t`, `-u`), its client library `libeibnetmux`, the client samples
+- the eibnetmux TCP/Unix socket protocol (`-t`, `-u`, `-c`), its client library `libeibnetmux`, the client samples
   (`eibread`, `eibcommand`, ...), the PHP client, webmon and the pkg-config file;
-- the eibd-compatible server (`-e`, `-c`);
+- the eibd-compatible server (`-e`);
 - the security file (`-S`) and its reload signals (SIGHUP, SIGUSR1); eibnetmux_light has **no access control**;
 - daemon mode (`-d`), pid file (`-p`), user/group switch (`-i`, `-g`: use systemd's `DynamicUser=` or `User=`);
 - logging to `file:` and `udp:`, the debug ring buffer (`-r`, `-R`) and the SIGUSR2 dump;
