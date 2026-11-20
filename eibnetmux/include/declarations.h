@@ -60,7 +60,6 @@ extern void     *EIBnetClient( void *arg );
 extern int      EIBnetClientGetConnectionById( uint8_t channelid );
 
 // eibnetip.c
-extern int      eibGetUsedIds( void *system, uint32_t **array, int entries );
 extern unsigned char *eibNetModifyRequest( void *, unsigned char *buf, uint16_t len, uint8_t type );
 
 /*

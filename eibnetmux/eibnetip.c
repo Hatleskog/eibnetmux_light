@@ -75,7 +75,6 @@ static int      fromChannelOwner( void *system, EIBNETIP_CONNECTION *conn, const
 static uint8_t  checkAcknowledgement( void *system, EIBNETIP_CONNECTION *connection, EIBNETIP_COMMON_CONNECTION_HEADER *conn_head );
 static void     PrepareDeviceInformationDIB( EIBNETIP_DEVINF_DIB *dib, uint32_t my_ip );
 static EIBNETIP_SUPPFAM_DIB *PrepareSupportedServicesDIB( void *system );
-// static int      eibGetUsedIds( void *system, uint32_t **array, uint32_t threshold );
 
 // cEMI functions
 static void     cEMI_Mgmt_Server( void *system, uint8_t channelid, uint8_t *rcvdata, uint16_t rcvdatalen );
@@ -416,13 +415,20 @@ static int handleTunneling( void *system, uint8_t *rcvdata, uint16_t rcvdatalen 
                         queueAddRequest( system, buf_ind, rcvdatalen, queueTypeServers | queueTypeExcludeEibnet, connid );
                     }
                     queueNotify( QUEUE_NOTIFY_SERVERS );
+                    keep_buffer = TRUE;
                 } else if( cemiframe->code == L_DATA_IND ) {
                     logDebug( system, "Connection %d: Forward L_DATA_IND", connid );
                     queueAddRequest( system, rcvdata, rcvdatalen, queueTypeClients | queueTypeServers | queueTypeExcludeEibnet, connid );
                     queueNotify( QUEUE_NOTIFY_SERVERS );
                     queueNotify( queueModuleClient );
+                    keep_buffer = TRUE;
+                } else {
+                    // other cEMI messages (e.g. M_PropRead.req on a tunnel channel) are acknowledged but not
+                    // forwarded: rcvdata was not queued, so the caller keeps (re-uses) the buffer
+                    // (before 1.0.0 the buffer was given up here and leaked)
+                    logDebug( system, "Connection %d: cEMI message code %02x not forwarded", connid, cemiframe->code );
+                    keep_buffer = FALSE;
                 }
-                keep_buffer = TRUE;
             }
 
             return( (keep_buffer == TRUE) ? 1 : 0 );    // if not done yet (still need rcvdata), tell caller to allocate new buffer
@@ -1508,22 +1514,38 @@ static void cEMI_Mgmt_Server( void *system, uint8_t channelid, uint8_t *rcvdata,
 }
 
 
-/**
- * Return list of all allocated connection ids
- **/
-int eibGetUsedIds( void *system, uint32_t **array, int entries )
+/*!
+ * \brief Return the next connection id
+ *
+ * Connection ids identify a KNXnet/IP server connection in the queue (originator, transport connection owner).
+ * They are assigned consecutively; 0 is never used (no connection) and after a roll-over ids still in use
+ * are skipped.
+ * (Before 1.0.0 the roll-over path used a broken helper, eibGetUsedIds(); it was only reached after 2^32
+ * connections.)
+ *
+ * \param       module                  identifies logger for calling module
+ *
+ * \return                              connection id
+ */
+uint32_t getConnectionId( void *module )
 {
-    int     loop;
-    
-    array = reallocMemory( system, array, (entries + EIBNETIP_MAXCONNECTIONS) * sizeof( uint32_t ));
-    memset( &array[entries], '\0', EIBNETIP_MAXCONNECTIONS * sizeof( uint32_t ));
-    for( loop = 1; loop <= EIBNETIP_MAXCONNECTIONS; loop++ ) {
-        logDebug( system, "Checking state of EIBnet connection %d: channel %d, id %d", loop, eibcon[loop].channelid, eibcon[loop].connectionid );
-        if( eibcon[loop].channelid != 0 ) {
-            *array[entries++] = eibcon[loop].connectionid;
+    static uint32_t lastconnection_id = 0;
+    int             loop;
+    int             in_use;
+
+    do {
+        if( ++lastconnection_id == 0 ) {
+            lastconnection_id = 1;
         }
-    }
-    return( entries );
+        in_use = FALSE;
+        for( loop = 1; loop <= EIBNETIP_MAXCONNECTIONS; loop++ ) {
+            if( eibcon[loop].channelid != 0 && eibcon[loop].connectionid == lastconnection_id ) {
+                in_use = TRUE;
+                break;
+            }
+        }
+    } while( in_use );
+    return( lastconnection_id );
 }
 
 
