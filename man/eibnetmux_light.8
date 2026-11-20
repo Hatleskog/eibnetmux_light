@@ -1,4 +1,4 @@
-.TH EIBNETMUX_LIGHT 8 "November 20, 2026" "eibnetmux_light 1.0.1" "System Administration"
+.TH EIBNETMUX_LIGHT 8 "November 20, 2026" "eibnetmux_light 1.1.0" "System Administration"
 .SH NAME
 eibnetmux_light \- KNXnet/IP tunnelling multiplexer
 .SH SYNOPSIS
@@ -16,7 +16,7 @@ same time, for example ETS and openHAB.
 .PP
 The server answers SEARCH requests (also on the multicast address 224.0.23.12) and DESCRIPTION requests with
 the friendly name
-.BR "eibnetmux_light 1.0.1" ,
+.BR "eibnetmux_light 1.1.0" ,
 and accepts tunnelling connections (link layer) and device management connections.
 NAT mode (HPAI 0.0.0.0:0) is supported.
 Every client gets an L_Data.con for its frames at once; group telegrams are passed on to the other clients.
@@ -50,7 +50,8 @@ the frames of one side;
 nothing. Names can be combined with commas, e.g.
 .BR warning,trace\-server .
 A number is read as a bitmask: 60 = warning.
-Start-up and shutdown are logged at the notice level (NTC) unless the level is
+Start-up and shutdown, and the tunnel to the KNX IP interface going up or down (with the reason), are
+logged at the notice level (NTC) unless the level is
 .BR none .
 Warnings about rejected transport connection frames are limited to 10 per minute, followed by one
 summary line.

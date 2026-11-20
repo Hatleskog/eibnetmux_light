@@ -1,5 +1,69 @@
 # Changes
 
+## eibnetmux_light 1.1.0 (2026-11-20)
+Improvements and cuts from the second review. No change in options; log message numbers changed.
+
+Tunnel to the KNX IP interface:
+- Heartbeat failure detection: the result of the CONNECTIONSTATE_REQUEST is used. Without an answer after 3
+  tries (5 s each) the tunnel is closed (DISCONNECT_REQUEST) and re-established at once. A dead interface is
+  noticed within about 75 s (before: three 60 s heartbeat intervals, about 3.4 minutes). The heartbeat no longer
+  shares its miss counter with the forwarder's resend counter (an ACK reset the heartbeat count, missed
+  heartbeats made the forwarder give up early).
+- Fast reconnect: the tunnel state is checked every second, so after a DISCONNECT_REQUEST from the interface,
+  a heartbeat response with an error status or a forwarder give-up the tunnel is re-established within about
+  1 s (before: up to 60 s).
+- ACK timeout 1 s (KNXnet/IP spec) for frames to the interface (before: 5 s), so a lost UDP acknowledgement
+  delays a frame by 1 s. CONNECT_RESPONSE: 10 s; heartbeat response: 5 s; local clients (openHAB, ETS): 5 s as
+  before. The timeouts use sub-second times (before: whole seconds of the wall clock).
+- Packets to the two tunnel sockets are only accepted from the interface's address. Before, any host on the
+  LAN could inject TUNNELLING_REQUESTs (passed to all clients as bus frames) or close the tunnel with a
+  DISCONNECT_REQUEST.
+- The tunnel going up and down is logged at notice level, with the reason: `Tunnel to <ip> established
+  (channel n, address a.b.c)`, `Tunnel to <ip> closed: no heartbeat response | disconnect request from the
+  interface | heartbeat response with error status | no acknowledgement | shutdown`. Before, "established" was
+  only logged at info level, and only a heartbeat failure was logged (critical).
+
+KNXnet/IP server:
+- DISCONNECT_REQUESTs to clients (shutdown, 3 unacknowledged frames, idle channel) go to the client's control
+  endpoint (before: its data endpoint). Calimero/openHAB ignored them there and only noticed the restart when its
+  heartbeat failed; with the default `autoReconnectPeriod=60` openHAB was offline for about 1:45 after a
+  restart of eibnetmux_light.
+- Client channels without a CONNECTIONSTATE_REQUEST for 120 s are closed (DISCONNECT_REQUEST) by a sweep every
+  10 s. Before, they were only cleared at the next CONNECT_REQUEST, and frames were still queued and resent to
+  them until the forwarder gave up.
+- The device information DIB carries the MAC address of the interface that owns the server's source address
+  (getifaddrs). Before, the MAC of `eth0`, or 00:00:00:00:00:00 on hosts whose interface has another name.
+
+Build:
+- Hardening by default: `-D_FORTIFY_SOURCE=2 -fstack-protector-strong -fPIE`, `-pie -Wl,-z,relro,-z,now`
+  (`make HARDEN= HARDEN_LDFLAGS=` for a plain build). Warnings: `-Wall -Wextra -Wno-unused-parameter
+  -Wformat=2`; the build has no warnings.
+
+Removed (no change in behaviour; 7110 -> 6340 source lines):
+- 103 unused macros and about 15 unused types in the headers (unused service, error, PID, cEMI and T/A-PDU codes, the
+  old frame structures), declarations without a definition, `eibCemiExtract()`, the commented routing code.
+- `init_network()` and the host name lookup at start-up: the address was only logged (at verbose level), and a
+  host name without a DNS entry was a fatal start-up error. Write-only globals and settings (run mode, start-up
+  time, host name, system name, server and connection type selection), unused shutdown callbacks and message
+  types, `util.h`.
+- The per-thread signal masks (the threads inherit the mask of `main`), unused pthcompat API (`pth_attr_of`,
+  priorities, the joinable attribute, `pth_recvfrom_ev`, the try-only and event parameters of
+  `pth_mutex_acquire`, message ports).
+- One tunnel slot instead of four (only the first was ever used), `EIBnetClientGetConnectionById()` and unused
+  connection fields; one receiver function for both tunnel sockets instead of two copies.
+- The client branches of the device management, SEARCH and DESCRIPTION handlers (the client only opens
+  tunnelling connections). SEARCH/DESCRIPTION responses are built in stack buffers (before: five allocations per
+  request).
+- Unreachable `EAGAIN` and `len >= 0` branches in the receivers; `reallocMemory()`; commented-out code and old
+  "to check" notes. Hex dumps of frames are only built when tracing (before: for every frame).
+- `-A` prints a one-line warning (was six lines). `queueGetHead()` and friends take the queue module type they
+  are called with (`-Wenum-conversion`).
+
+Tests: new `test/tunnel_check.sh` / `test/tunnel_probe.py` (source address check, 1 s ACK timeout, reconnect
+after a DISCONNECT_REQUEST, heartbeat failure ~75 s, idle client channel closed after 120 s, notice lines; part
+of `light_suite.sh`); `shutdown_check.sh` uses separate control and data endpoints and expects the
+DISCONNECT_REQUEST on the control endpoint; `reconnect_test.sh` for the new log text.
+
 ## eibnetmux_light 1.0.1 (2026-11-20)
 Bug fixes only, from a second review of the code (fuzzing with AddressSanitizer included). The fixes for the
 first four items also apply to eibnetmux 2.0.14 (fixed in 2.0.15).

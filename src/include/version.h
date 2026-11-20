@@ -7,6 +7,6 @@
 #define VERSION_H_
 
 #define PROGRAM_NAME            "eibnetmux_light"
-#define VERSION                 "1.0.1"
+#define VERSION                 "1.1.0"
 
 #endif /* VERSION_H_ */

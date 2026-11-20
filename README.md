@@ -5,7 +5,7 @@ to a KNX IP interface and offers a KNXnet/IP tunnelling server (UDP 3671) to man
 for example ETS and openHAB. This helps with KNX IP interfaces that accept only one or a few tunnelling
 connections.
 
-Repository: <https://github.com/Hatleskog/eibnetmux_light> · Version: **1.0.1** · License: GPL-2.0-or-later
+Repository: <https://github.com/Hatleskog/eibnetmux_light> · Version: **1.1.0** · License: GPL-2.0-or-later
 ([COPYING](COPYING))
 
 It is a trimmed-down version of the eibnetmux 2.0.13 fork, which goes back to **eibnetmux 2.0.3** by
@@ -17,15 +17,18 @@ kept: the client to the KNX IP interface and the KNXnet/IP server. See [What was
 > `-s`, or filter UDP 3671 with a firewall.
 
 ## Features
-- One tunnelling connection to the KNX IP interface (link layer), with a heartbeat every 60 s. After three
-  missed heartbeats the tunnel is given up and re-established (every 10 s, after 6 tries every 60 s).
+- One tunnelling connection to the KNX IP interface (link layer), with a heartbeat every 60 s. If a heartbeat
+  gets no answer (3 tries, 5 s each), or the interface closes the tunnel, it is re-established at once (then
+  every 10 s, after 6 tries every 60 s): a dead interface is noticed within about 75 s. Packets to the tunnel
+  ports from other addresses than the interface's are ignored. Frames to the interface are repeated after 1 s
+  without TUNNELLING_ACK.
 - KNXnet/IP server for up to 31 clients: SEARCH (also on multicast 224.0.23.12) and DESCRIPTION, tunnelling
   connections and device management connections. The device information DIB carries the friendly name
-  `eibnetmux_light 1.0.1`.
+  `eibnetmux_light 1.1.0`.
 - NAT mode ("route back", HPAI 0.0.0.0:0), for ETS in a VM with NAT networking or openHAB with `useNAT=true`.
 - Strict KNXnet/IP sequence handling: one unacknowledged frame per connection, repeated frames acknowledged
   but not forwarded twice, resend after 5 s without TUNNELLING_ACK. A client that has not sent a
-  CONNECTIONSTATE_REQUEST for 120 s is treated as gone and its slot is reused.
+  CONNECTIONSTATE_REQUEST for 120 s gets a DISCONNECT_REQUEST and its slot is freed.
 - Every client gets an L_Data.con for its frames right away; group telegrams from one client are passed on to
   the other clients as L_Data.ind.
 - Transport connection ownership: point-to-point sessions (ETS programming a device) are kept away from the
@@ -51,7 +54,7 @@ make                                   # ./eibnetmux_light
 sudo make install                      # /usr/local/bin/eibnetmux_light, /usr/local/share/man/man8/eibnetmux_light.8
 sudo make uninstall
 make install PREFIX=/usr DESTDIR=/tmp/pkg   # packaging
-make dist                              # eibnetmux_light-1.0.1.tar.gz
+make dist                              # eibnetmux_light-1.1.0.tar.gz
 ```
 
 Other targets: `make test` (loopback test suite, needs python3, about 3 minutes), `make tsan`
@@ -70,12 +73,15 @@ eibnetmux_light [options] hostname[:port]
 | `-L`, `--log_dest=dest` | `stderr` (default) or `syslog:facility`, e.g. `syslog:daemon` |
 | `-A`, `--address=ip` | own IP address put in the KNXnet/IP HPAIs, default: from the routing table |
 | `-Q`, `--dump` | print the configuration and exit |
-| `-V`, `--version` | print `eibnetmux_light 1.0.1` and exit |
+| `-V`, `--version` | print `eibnetmux_light 1.1.0` and exit |
 | `-h`, `--help` | print the usage and exit |
 
-The start-up and shutdown lines (`NTC`) are logged at every log level except `none`:
+The start-up and shutdown lines and the tunnel going up or down, with the reason (`NTC`), are logged at every
+log level except `none`:
 ```
-NTC - 3 - Main - eibnetmux_light 1.0.1 started - KNX IP interface 192.168.1.10:3671, KNXnet/IP server 0.0.0.0:3671
+NTC - 2 - Main - eibnetmux_light 1.1.0 started - KNX IP interface 192.168.1.10:3671, KNXnet/IP server 0.0.0.0:3671
+NTC - 14 - EIBnet/IP Client - Tunnel to 192.168.1.10 established (channel 1, address 1.1.250)
+NTC - 10 - EIBnet/IP Client - Tunnel to 192.168.1.10 closed: no heartbeat response
 ```
 
 ### systemd
@@ -104,8 +110,13 @@ Bridge knx:ip:bridge "KNX via eibnetmux_light" [
 ] { }
 ```
 
+`autoReconnectPeriod` is how long openHAB waits before it reconnects after the connection was closed, for
+example when eibnetmux_light is restarted (it sends a DISCONNECT_REQUEST to every client). With 60 s the KNX
+things are offline for about a minute after a restart; a lower value such as `autoReconnectPeriod=15`
+shortens that. eibnetmux_light itself reconnects to the KNX IP interface within about a second.
+
 ### ETS
-Discovery finds the interface as **eibnetmux_light 1.0.1**; or add a KNXnet/IP interface by hand with the
+Discovery finds the interface as **eibnetmux_light 1.1.0**; or add a KNXnet/IP interface by hand with the
 host's address, port 3671, tunnelling. NAT mode works. ETS programs bus devices through the tunnel; the
 frames are passed through unchanged. ETS cannot change the multiplexer's own properties (such as the tunnel
 address). An ETS session and openHAB share the tunnel address: keep openHAB from doing its own device
@@ -132,15 +143,27 @@ with a simulated device 1.1.10.
   also in NAT mode), transport connection ownership, channel owner, device management, sequence counters
   (`run_tc.sh`), forwarding latency (`run_lat.sh`), HPAI addresses (`address_check.sh`), command line
   (`options_check.sh`), memory (`leak_check.sh`), the DIB friendly name (`dib_check.sh`), the
-  DISCONNECT_REQUEST at shutdown (`shutdown_check.sh`) and malformed input, many clients and long frames
-  (`robust_check.sh`).
-- `test/reconnect_test.sh <binary>`: the KNX IP interface goes away and comes back (about 4 minutes).
+  DISCONNECT_REQUEST at shutdown (`shutdown_check.sh`), malformed input, many clients and long frames
+  (`robust_check.sh`), and the tunnel to the interface (`tunnel_check.sh`: source address check, 1 s ACK
+  timeout, reconnect after a DISCONNECT_REQUEST, heartbeat failure, idle client channels).
+- `test/reconnect_test.sh <binary>`: the KNX IP interface goes away and comes back (about 2 minutes).
 - `test/ratelimit_check.py <port>`: warning rate limit (61 s).
 - `test/knx_probe.py <port> [host]`, `test/dib_probe.py <port> [host]`: one-shot checks against a running
   instance (a group read; SEARCH and DESCRIPTION).
 
 ## Changelog
 See [CHANGES.md](CHANGES.md).
+
+### 1.1.0 (2026-11-20)
+Cuts and improvements (details in CHANGES.md):
+- the tunnel to the KNX IP interface: a heartbeat without answer closes it at once (a dead interface is
+  noticed within ~75 s, before ~3.4 min); it is re-established within ~1 s after the interface closed it;
+  1 s ACK timeout; packets from other addresses are ignored; tunnel up/down logged at notice level with the
+  reason;
+- server: client channels without heartbeat are closed after 120 s; DISCONNECT_REQUESTs go to the client's
+  control endpoint (openHAB now reconnects after a restart); the DIB carries the MAC of the right interface;
+- about 770 lines of unused code removed (7110 -> 6340 source lines); build hardening flags and `-Wextra -Wformat=2` by default;
+- new test `test/tunnel_check.sh`.
 
 ### 1.0.1 (2026-11-20)
 Bug fixes from a second code review (details in CHANGES.md):
